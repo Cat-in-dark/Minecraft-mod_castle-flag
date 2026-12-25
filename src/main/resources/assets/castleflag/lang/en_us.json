@@ -1,0 +1,47 @@
+{
+  "block.castleflag.castle_flag": "Castle Flag",
+
+  "castleflag.team.neutral": "Neutral",
+  "castleflag.team.team1": "Team 1",
+  "castleflag.team.team2": "Team 2",
+
+  "message.castleflag.flag_too_far": "You cannot place a flag here: %s blocks from the center, but the limit is %s blocks.",
+  "message.castleflag.no_free_team": "Both teams already have members, so you cannot join a team by placing a flag. Ask an operator to clear a team with /castleflag assign.",
+  "message.castleflag.team_assigned": "You placed a castle flag and joined %s!",
+  "message.castleflag.team_assigned_broadcast": "%s joined %s!",
+
+  "commands.castleflag.root.hint": "Use /castleflag list, /castleflag info [player] or /castleflag config maxDistance.",
+
+  "commands.castleflag.list.header": "--- Castle Flag teams ---",
+  "commands.castleflag.list.team_header": "%s (%s):",
+  "commands.castleflag.list.neutral_header": "Neutral (online players without a team): %s",
+  "commands.castleflag.list.empty": "(empty)",
+  "commands.castleflag.list.member": "- %s [%s] (%s)",
+  "commands.castleflag.list.online": "online",
+  "commands.castleflag.list.offline": "offline",
+
+  "commands.castleflag.info.player": "%s's team: %s",
+  "commands.castleflag.info.counts": "Team 1: %s, Team 2: %s, Neutral (online): %s",
+
+  "commands.castleflag.assign.success": "Set %s to %s.",
+  "commands.castleflag.assign.invalid_team": "Unknown team '%s'. Use team1, team2 or neutral.",
+  "commands.castleflag.assign.target": "Your team has been set to %s.",
+
+  "commands.castleflag.clear.success": "Removed %s from %s (now neutral).",
+  "commands.castleflag.clear.already_neutral": "%s has no team (neutral).",
+  "commands.castleflag.clear.target": "You have been removed from your team and are now neutral.",
+
+  "commands.castleflag.clear_offline.not_found": "No known player named '%s' found in stored team data.",
+  "commands.castleflag.clear_offline.success": "Removed stored data for %s (was %s).",
+
+  "commands.castleflag.config.effective": "Max flag placement distance: %s",
+  "commands.castleflag.config.unlimited": "unlimited (0)",
+  "commands.castleflag.config.source": "Source: %s",
+  "commands.castleflag.config.source_command": "set by command (stored in world data)",
+  "commands.castleflag.config.source_config": "from config file",
+  "commands.castleflag.config.config_value": "Config file value: %s",
+  "commands.castleflag.config.center": "Center: X=%s, Z=%s",
+  "commands.castleflag.config.your_distance": "Your distance from the center: %s blocks",
+  "commands.castleflag.config.set_success": "Max flag placement distance set to %s. Applies immediately, no restart needed.",
+  "commands.castleflag.config.reset_success": "Command override cleared. Max distance now comes from the config file: %s"
+}

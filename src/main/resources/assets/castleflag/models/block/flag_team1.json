@@ -1,0 +1,50 @@
+{
+  "ambientocclusion": false,
+  "textures": {
+    "pole": "castleflag:block/flag_pole",
+    "cloth": "castleflag:block/flag_team1",
+    "cloth_edge": "castleflag:block/flag_team1_edge",
+    "particle": "castleflag:block/flag_pole"
+  },
+  "elements": [
+    {
+      "name": "pole",
+      "from": [7, 0, 7],
+      "to": [9, 16, 9],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 16], "texture": "#pole"},
+        "east": {"uv": [0, 0, 16, 16], "texture": "#pole"},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#pole"},
+        "west": {"uv": [0, 0, 16, 16], "texture": "#pole"},
+        "up": {"uv": [0, 0, 16, 16], "texture": "#pole"},
+        "down": {"uv": [0, 0, 16, 16], "texture": "#pole"}
+      }
+    },
+    {
+      "name": "pole_top",
+      "from": [6, 15, 6],
+      "to": [10, 16, 10],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 16], "texture": "#pole"},
+        "east": {"uv": [0, 0, 16, 16], "texture": "#pole"},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#pole"},
+        "west": {"uv": [0, 0, 16, 16], "texture": "#pole"},
+        "up": {"uv": [0, 0, 16, 16], "texture": "#pole"},
+        "down": {"uv": [0, 0, 16, 16], "texture": "#pole"}
+      }
+    },
+    {
+      "name": "cloth",
+      "from": [9, 10, 7],
+      "to": [15, 15, 8],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 16], "texture": "#cloth"},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#cloth"},
+        "east": {"uv": [0, 0, 16, 16], "texture": "#cloth_edge"},
+        "west": {"uv": [0, 0, 16, 16], "texture": "#cloth_edge"},
+        "up": {"uv": [0, 0, 16, 16], "texture": "#cloth_edge"},
+        "down": {"uv": [0, 0, 16, 16], "texture": "#cloth_edge"}
+      }
+    }
+  ]
+}
