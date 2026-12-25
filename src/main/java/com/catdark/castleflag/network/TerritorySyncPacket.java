@@ -1,0 +1,87 @@
+package com.catdark.castleflag.network;
+
+import com.catdark.castleflag.team.FlagTeam;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.network.NetworkEvent;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+
+/**
+ * Server -&gt; client packet carrying the full flag-territory state: every known flag anchor
+ * (dimension, position, current team) plus the effective territory radius and enemy
+ * block-break slowdown. Sent on login and whenever the state changes (flag placed/broken,
+ * capture completed, {@code /castleflag config flagAreaRadius|flagAreaSlowdown} changed).
+ * <p>
+ * The client caches it in {@link ClientTerritoryCache} so its block-break prediction uses
+ * the very same slowdown as the authoritative server calculation.
+ */
+public final class TerritorySyncPacket {
+    /** One flag anchor entry in the sync payload. */
+    public record Entry(ResourceLocation dimension, BlockPos pos, FlagTeam team) {
+    }
+
+    private final double radius;
+    private final double slowdown;
+    private final List<Entry> anchors;
+
+    public TerritorySyncPacket(double radius, double slowdown, List<Entry> anchors) {
+        this.radius = radius;
+        this.slowdown = slowdown;
+        this.anchors = anchors;
+    }
+
+    public double radius() {
+        return radius;
+    }
+
+    public double slowdown() {
+        return slowdown;
+    }
+
+    public List<Entry> anchors() {
+        return anchors;
+    }
+
+    public static void encode(TerritorySyncPacket packet, FriendlyByteBuf buf) {
+        buf.writeDouble(packet.radius);
+        buf.writeDouble(packet.slowdown);
+        buf.writeVarInt(packet.anchors.size());
+        for (Entry entry : packet.anchors) {
+            buf.writeResourceLocation(entry.dimension());
+            buf.writeBlockPos(entry.pos());
+            buf.writeVarInt(entry.team().ordinal());
+        }
+    }
+
+    public static TerritorySyncPacket decode(FriendlyByteBuf buf) {
+        double radius = buf.readDouble();
+        double slowdown = buf.readDouble();
+        int count = buf.readVarInt();
+        List<Entry> anchors = new ArrayList<>(count);
+        FlagTeam[] teams = FlagTeam.values();
+        for (int i = 0; i < count; i++) {
+            ResourceLocation dimension = buf.readResourceLocation();
+            BlockPos pos = buf.readBlockPos();
+            int teamOrdinal = buf.readVarInt();
+            FlagTeam team = teamOrdinal >= 0 && teamOrdinal < teams.length ? teams[teamOrdinal] : FlagTeam.NEUTRAL;
+            anchors.add(new Entry(dimension, pos, team));
+        }
+        return new TerritorySyncPacket(radius, slowdown, anchors);
+    }
+
+    public static void handle(TerritorySyncPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
+        NetworkEvent.Context context = contextSupplier.get();
+        context.enqueueWork(() -> {
+            List<ClientTerritoryCache.Anchor> anchors = new ArrayList<>(packet.anchors.size());
+            for (Entry entry : packet.anchors) {
+                anchors.add(new ClientTerritoryCache.Anchor(entry.dimension(), entry.pos(), entry.team()));
+            }
+            ClientTerritoryCache.replace(anchors, packet.radius, packet.slowdown);
+        });
+        context.setPacketHandled(true);
+    }
+}

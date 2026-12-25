@@ -2,6 +2,7 @@ package com.catdark.castleflag.command;
 
 import com.catdark.castleflag.CastleFlagMod;
 import com.catdark.castleflag.config.CastleFlagConfig;
+import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.team.FlagTeam;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
@@ -421,6 +422,7 @@ public final class CastleFlagCommands {
     private static int setFlagAreaRadius(CommandSourceStack source, double radius) {
         TeamData data = TeamService.getData(source.getServer());
         data.setFlagAreaRadiusOverride(radius);
+        ModNetwork.broadcast(source.getServer());
         send(source, Component.translatable("commands.castleflag.config.flag_area_radius.set_success",
                 TeamService.describeDouble(radius)), true);
         return 1;
@@ -429,6 +431,7 @@ public final class CastleFlagCommands {
     private static int resetFlagAreaRadius(CommandSourceStack source) {
         TeamData data = TeamService.getData(source.getServer());
         data.setFlagAreaRadiusOverride(-1.0D);
+        ModNetwork.broadcast(source.getServer());
         send(source, Component.translatable("commands.castleflag.config.flag_area_radius.reset_success",
                 TeamService.describeDouble(CastleFlagConfig.flagAreaRadius())), true);
         return 1;
@@ -451,6 +454,7 @@ public final class CastleFlagCommands {
     private static int setFlagAreaSlowdown(CommandSourceStack source, double slowdown) {
         TeamData data = TeamService.getData(source.getServer());
         data.setFlagAreaSlowdownOverride(slowdown);
+        ModNetwork.broadcast(source.getServer());
         send(source, Component.translatable("commands.castleflag.config.flag_area_slowdown.set_success",
                 TeamService.describeDouble(slowdown)), true);
         return 1;
@@ -459,6 +463,7 @@ public final class CastleFlagCommands {
     private static int resetFlagAreaSlowdown(CommandSourceStack source) {
         TeamData data = TeamService.getData(source.getServer());
         data.setFlagAreaSlowdownOverride(-1.0D);
+        ModNetwork.broadcast(source.getServer());
         send(source, Component.translatable("commands.castleflag.config.flag_area_slowdown.reset_success",
                 TeamService.describeDouble(CastleFlagConfig.flagAreaBlockBreakSlowdown())), true);
         return 1;

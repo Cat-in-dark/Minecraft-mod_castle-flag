@@ -1,6 +1,7 @@
 package com.catdark.castleflag;
 
 import com.catdark.castleflag.config.CastleFlagConfig;
+import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.registry.ModBlockEntities;
 import com.catdark.castleflag.registry.ModBlocks;
 import com.mojang.logging.LogUtils;
@@ -34,6 +35,7 @@ public class CastleFlagMod {
 
         ModBlocks.register(modEventBus);
         ModBlockEntities.register(modEventBus);
+        ModNetwork.register();
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, CastleFlagConfig.SPEC);
 
         // No crafting recipe yet: put the flag into the Creative inventory so it can be tested.

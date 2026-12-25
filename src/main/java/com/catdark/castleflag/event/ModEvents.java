@@ -2,12 +2,16 @@ package com.catdark.castleflag.event;
 
 import com.catdark.castleflag.CastleFlagMod;
 import com.catdark.castleflag.block.CastleFlagBlock;
+import com.catdark.castleflag.network.ClientTerritoryCache;
+import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -35,6 +39,8 @@ public final class ModEvents {
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             TeamService.touchPlayer(player);
+            // Give the client the territory state so it can slow its own break prediction to match the server.
+            ModNetwork.sendTo(player);
         }
     }
 
@@ -87,27 +93,64 @@ public final class ModEvents {
 
     /**
      * Slows block breaking for opposing-team players inside a flag's territory.
-     * Server-side only: the server computes break progress, so this also defeats insta-mine
-     * (a 1.0 slowdown zeroes the speed). Creative insta-break bypasses speed entirely and is
-     * handled by the full-slowdown cancellation in {@link #onBlockBreak} instead.
+     * Applied on BOTH logical sides with identical values: the server computes the authoritative
+     * progress (which also defeats insta-mine — a 1.0 slowdown zeroes the speed), and the client
+     * applies the same slowdown to its crack prediction using the synced territory state
+     * ({@link ClientTerritoryCache}). Without the client half, the client predicts the break
+     * finishing early and moves on to the next block while the server is still tracking the
+     * previous one ("Mismatch in destroy block pos" desync, block visibly breaking early and
+     * only really dropping later). Creative insta-break bypasses speed entirely; it is handled
+     * by {@link #onLeftClickBlock} on the client and the BreakEvent cancellation in
+     * {@link #onBlockBreak} on the server.
      */
     @SubscribeEvent
     public static void onBreakSpeed(PlayerEvent.BreakSpeed event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)
-                || !(player.level() instanceof ServerLevel level)) {
-            return;
-        }
-        TeamData data = TeamService.getData(level);
-        double slowdown = TeamService.effectiveFlagAreaBlockBreakSlowdown(data);
-        if (slowdown <= 0.0D) {
+        Player player = event.getEntity();
+        if (player == null) {
             return;
         }
         double x = event.getPosition().map(pos -> pos.getX() + 0.5D).orElse(player.getX());
         double z = event.getPosition().map(pos -> pos.getZ() + 0.5D).orElse(player.getZ());
-        if (!TeamService.isInEnemyFlagTerritory(player, data, x, z)) {
-            return;
+        double slowdown;
+        if (player.level().isClientSide()) {
+            slowdown = ClientTerritoryCache.slowdown();
+            if (slowdown <= 0.0D || !TeamService.isInEnemyFlagTerritoryClient(player, x, z)) {
+                return;
+            }
+        } else {
+            if (!(player instanceof ServerPlayer serverPlayer)
+                    || !(serverPlayer.level() instanceof ServerLevel level)) {
+                return;
+            }
+            TeamData data = TeamService.getData(level);
+            slowdown = TeamService.effectiveFlagAreaBlockBreakSlowdown(data);
+            if (slowdown <= 0.0D || !TeamService.isInEnemyFlagTerritory(serverPlayer, data, x, z)) {
+                return;
+            }
         }
         event.setNewSpeed(Math.max(0.0F, event.getOriginalSpeed() * (float) (1.0D - slowdown)));
+    }
+
+    /**
+     * At a 100% slowdown, also cancel the click itself on the client. Creative insta-break never
+     * consults break speed, so without this the client would destroy the block locally and the
+     * server would immediately restore it (visible flicker). Cancelling LeftClickBlock client-side
+     * stops both the local destruction and the START_DESTROY_BLOCK packet. The server has its own
+     * protection via the BreakEvent cancellation in {@link #onBlockBreak}.
+     */
+    @SubscribeEvent
+    public static void onLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
+        Player player = event.getEntity();
+        if (player == null || !player.level().isClientSide()) {
+            return;
+        }
+        if (ClientTerritoryCache.slowdown() < 1.0D) {
+            return;
+        }
+        BlockPos pos = event.getPos();
+        if (TeamService.isInEnemyFlagTerritoryClient(player, pos.getX() + 0.5D, pos.getZ() + 0.5D)) {
+            event.setCanceled(true);
+        }
     }
 
     /** Opposing-team players cannot open storage blocks (anything exposing an item handler) inside a flag's territory. */

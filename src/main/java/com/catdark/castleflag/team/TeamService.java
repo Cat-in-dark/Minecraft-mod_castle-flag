@@ -2,19 +2,25 @@ package com.catdark.castleflag.team;
 
 import com.catdark.castleflag.block.CastleFlagBlock;
 import com.catdark.castleflag.config.CastleFlagConfig;
+import com.catdark.castleflag.network.ClientTerritoryCache;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.DimensionDataStorage;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
+import net.minecraft.world.scores.Team;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -53,6 +59,11 @@ public final class TeamService {
 
     public static void clearFlagAnchors() {
         FLAG_ANCHORS.clear();
+    }
+
+    /** Snapshot of the currently registered flag anchors (used to build client territory sync packets). */
+    public static List<FlagAnchor> flagAnchors() {
+        return new ArrayList<>(FLAG_ANCHORS);
     }
 
     /** Why a flag placement may be blocked. {@link #NONE} means placement is allowed. */
@@ -351,5 +362,53 @@ public final class TeamService {
             }
         }
         return false;
+    }
+
+    /**
+     * Client-side variant of {@link #isInEnemyFlagTerritory(ServerPlayer, TeamData, double, double)}:
+     * uses the territory state synced from the server ({@link ClientTerritoryCache}) and the player's
+     * scoreboard team, both of which the client knows. Applying the very same slowdown to the client's
+     * own crack prediction keeps it in step with the authoritative server progress — without this the
+     * client predicts breaks finishing early and the server logs "Mismatch in destroy block pos".
+     */
+    public static boolean isInEnemyFlagTerritoryClient(Player player, double x, double z) {
+        FlagTeam playerTeam = teamFromScoreboard(player);
+        if (playerTeam.isNeutral()) {
+            return false;
+        }
+        double radius = ClientTerritoryCache.radius();
+        if (radius < 0.0D) {
+            return false; // no sync received yet
+        }
+        double radiusSq = radius * radius;
+        ResourceLocation dimension = player.level().dimension().location();
+        for (ClientTerritoryCache.Anchor anchor : ClientTerritoryCache.anchors()) {
+            if (anchor.team().isNeutral() || anchor.team() == playerTeam) {
+                continue;
+            }
+            if (!anchor.dimension().equals(dimension)) {
+                continue;
+            }
+            double dx = x - (anchor.pos().getX() + 0.5D);
+            double dz = z - (anchor.pos().getZ() + 0.5D);
+            if (dx * dx + dz * dz <= radiusSq) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The player's team as known from the synced vanilla scoreboard teams (client-safe; server code uses {@link TeamData}). */
+    public static FlagTeam teamFromScoreboard(Player player) {
+        Team team = player.getTeam();
+        if (team == null) {
+            return FlagTeam.NEUTRAL;
+        }
+        for (FlagTeam flagTeam : FlagTeam.values()) {
+            if (flagTeam.scoreboardName() != null && flagTeam.scoreboardName().equals(team.getName())) {
+                return flagTeam;
+            }
+        }
+        return FlagTeam.NEUTRAL;
     }
 }

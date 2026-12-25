@@ -1,0 +1,58 @@
+package com.catdark.castleflag.network;
+
+import com.catdark.castleflag.team.FlagTeam;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+
+import java.util.List;
+
+/**
+ * Client-side copy of the server's flag-territory state (flag anchors plus the effective
+ * radius and block-break slowdown), received through {@link TerritorySyncPacket}.
+ * <p>
+ * The client uses it to apply the same enemy-territory slowdown to its own block-break
+ * prediction that the server applies authoritatively. Without it the client's crack
+ * progress runs ahead of the server, which shows up as blocks visually breaking early
+ * and "Mismatch in destroy block pos" warnings in the server log.
+ * <p>
+ * This class intentionally references no client-only Minecraft classes, so it is safe to
+ * load on a dedicated server (where it simply stays empty).
+ */
+public final class ClientTerritoryCache {
+    /** One enemy/own flag as known by the client. */
+    public record Anchor(ResourceLocation dimension, BlockPos pos, FlagTeam team) {
+    }
+
+    private static volatile List<Anchor> anchors = List.of();
+    private static volatile double radius = -1.0D;
+    private static volatile double slowdown = 0.0D;
+
+    private ClientTerritoryCache() {
+    }
+
+    public static synchronized void replace(List<Anchor> newAnchors, double newRadius, double newSlowdown) {
+        anchors = List.copyOf(newAnchors);
+        radius = newRadius;
+        slowdown = newSlowdown;
+    }
+
+    public static void clear() {
+        anchors = List.of();
+        radius = -1.0D;
+        slowdown = 0.0D;
+    }
+
+    public static List<Anchor> anchors() {
+        return anchors;
+    }
+
+    /** Effective territory radius in blocks, or {@code -1} when no sync has arrived yet. */
+    public static double radius() {
+        return radius;
+    }
+
+    /** Effective enemy block-break slowdown (0..1) as synced from the server. */
+    public static double slowdown() {
+        return slowdown;
+    }
+}

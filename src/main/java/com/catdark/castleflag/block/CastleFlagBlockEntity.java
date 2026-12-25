@@ -1,6 +1,7 @@
 package com.catdark.castleflag.block;
 
 import com.catdark.castleflag.config.CastleFlagConfig;
+import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.registry.ModBlockEntities;
 import com.catdark.castleflag.team.FlagTeam;
 import com.catdark.castleflag.team.TeamData;
@@ -56,6 +57,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         super.setLevel(level);
         if (level instanceof ServerLevel serverLevel) {
             TeamService.registerFlagAnchor(serverLevel, this.getBlockPos());
+            ModNetwork.broadcast(serverLevel.getServer());
         }
     }
 
@@ -64,6 +66,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         super.setRemoved();
         if (this.level instanceof ServerLevel serverLevel) {
             TeamService.unregisterFlagAnchor(serverLevel, this.getBlockPos());
+            ModNetwork.broadcast(serverLevel.getServer());
         }
     }
 
@@ -229,6 +232,9 @@ public class CastleFlagBlockEntity extends BlockEntity {
         capturingTeam = FlagTeam.NEUTRAL;
         wasProgressing = false;
         setChanged();
+
+        // The flag changed team: clients must relearn whose territory this is.
+        ModNetwork.broadcast(level.getServer());
 
         for (ServerPlayer capturer : capturers) {
             capturer.sendSystemMessage(Component.translatable("message.castleflag.capture_complete",
