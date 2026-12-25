@@ -61,5 +61,15 @@
   "message.castleflag.capture_regressing": "Capture regressing: %s",
   "message.castleflag.capture_complete": "Flag captured by %s!",
   "message.castleflag.capture_complete_broadcast": "%s captured the flag at %s, %s, %s!",
-  "message.castleflag.break_creative_only": "A castle flag can only be broken in Creative mode. Capture it instead!"
+  "message.castleflag.break_creative_only": "A castle flag can only be broken in Creative mode. Capture it instead!",
+
+  "commands.castleflag.config.flag_area_radius.effective": "Flag territory radius: %s blocks",
+  "commands.castleflag.config.flag_area_radius.set_success": "Flag territory radius set to %s blocks. Applies immediately, no restart needed.",
+  "commands.castleflag.config.flag_area_radius.reset_success": "Command override cleared. Flag territory radius now comes from the config file: %s blocks",
+
+  "commands.castleflag.config.flag_area_slowdown.effective": "Enemy block-break slowdown in flag territory: %s",
+  "commands.castleflag.config.flag_area_slowdown.set_success": "Enemy block-break slowdown set to %s. Applies immediately, no restart needed.",
+  "commands.castleflag.config.flag_area_slowdown.reset_success": "Command override cleared. Enemy block-break slowdown now comes from the config file: %s",
+
+  "message.castleflag.storage_interact_blocked": "You cannot open storage blocks in the enemy team's territory."
 }

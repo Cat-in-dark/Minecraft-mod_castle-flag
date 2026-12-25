@@ -52,6 +52,20 @@ public final class CastleFlagConfig {
             .comment("Broadcast a chat message to all online players when a flag capture starts or completes.")
             .define("broadcastCaptureEvents", true);
 
+    public static final ForgeConfigSpec.DoubleValue FLAG_AREA_RADIUS = BUILDER
+            .comment("Horizontal radius (in blocks) of a flag's territory, measured from the flag block center on the X/Z plane.",
+                    "Inside an enemy flag's territory, block breaking is slowed down (see below)",
+                    "and storage blocks cannot be opened. Can also be changed at runtime with:",
+                    "/castleflag config flagAreaRadius <value>")
+            .defineInRange("flagArea.radius", 150.0D, 0.5D, 1000.0D);
+
+    public static final ForgeConfigSpec.DoubleValue FLAG_AREA_BLOCK_BREAK_SLOWDOWN = BUILDER
+            .comment("How much slower players of the opposing team break blocks inside a flag territory.",
+                    "Factor from 0.0 (no effect) to 1.0 (100% slowdown: blocks cannot be destroyed at all, insta-mine included).",
+                    "Note: at values below 1.0, Creative-mode players still insta-break as usual.",
+                    "Can also be changed at runtime with /castleflag config flagAreaSlowdown <value>.")
+            .defineInRange("flagArea.blockBreakSlowdown", 1.0D, 0.0D, 1.0D);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private CastleFlagConfig() {
@@ -87,5 +101,13 @@ public final class CastleFlagConfig {
 
     public static boolean broadcastCaptureEvents() {
         return BROADCAST_CAPTURE_EVENTS.get();
+    }
+
+    public static double flagAreaRadius() {
+        return FLAG_AREA_RADIUS.get();
+    }
+
+    public static double flagAreaBlockBreakSlowdown() {
+        return FLAG_AREA_BLOCK_BREAK_SLOWDOWN.get();
     }
 }

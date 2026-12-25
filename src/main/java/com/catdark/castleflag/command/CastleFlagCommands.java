@@ -105,7 +105,25 @@ public final class CastleFlagCommands {
                                 .then(Commands.argument("seconds", IntegerArgumentType.integer(1, 3600))
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> setCaptureTime(context.getSource(),
-                                                IntegerArgumentType.getInteger(context, "seconds")))))));
+                                                IntegerArgumentType.getInteger(context, "seconds")))))
+                        .then(Commands.literal("flagAreaRadius")
+                                .executes(context -> showFlagAreaRadius(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetFlagAreaRadius(context.getSource())))
+                                .then(Commands.argument("radius", DoubleArgumentType.doubleArg(0.5D, 1000.0D))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setFlagAreaRadius(context.getSource(),
+                                                DoubleArgumentType.getDouble(context, "radius")))))
+                        .then(Commands.literal("flagAreaSlowdown")
+                                .executes(context -> showFlagAreaSlowdown(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetFlagAreaSlowdown(context.getSource())))
+                                .then(Commands.argument("slowdown", DoubleArgumentType.doubleArg(0.0D, 1.0D))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setFlagAreaSlowdown(context.getSource(),
+                                                DoubleArgumentType.getDouble(context, "slowdown")))))));
     }
 
     // ------------------------------------------------------------------ feedback helpers
@@ -317,6 +335,10 @@ public final class CastleFlagCommands {
                 TeamService.describeCaptureRadius(TeamService.effectiveCaptureRadius(data))), true);
         send(source, Component.translatable("commands.castleflag.config.capture_time.effective",
                 Component.literal(Integer.toString(TeamService.effectiveCaptureTimeSeconds(data)))), true);
+        send(source, Component.translatable("commands.castleflag.config.flag_area_radius.effective",
+                TeamService.describeDouble(TeamService.effectiveFlagAreaRadius(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.flag_area_slowdown.effective",
+                TeamService.describeDouble(TeamService.effectiveFlagAreaBlockBreakSlowdown(data))), true);
         return 1;
     }
 
@@ -377,6 +399,68 @@ public final class CastleFlagCommands {
         data.setCaptureTimeOverride(-1);
         send(source, Component.translatable("commands.castleflag.config.capture_time.reset_success",
                 Component.literal(Integer.toString(CastleFlagConfig.captureTimeSeconds()))), true);
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ config flag territory
+
+    private static int showFlagAreaRadius(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        double override = data.getFlagAreaRadiusOverride();
+        send(source, Component.translatable("commands.castleflag.config.flag_area_radius.effective",
+                TeamService.describeDouble(TeamService.effectiveFlagAreaRadius(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                TeamService.describeDouble(CastleFlagConfig.flagAreaRadius())), true);
+        return 1;
+    }
+
+    private static int setFlagAreaRadius(CommandSourceStack source, double radius) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setFlagAreaRadiusOverride(radius);
+        send(source, Component.translatable("commands.castleflag.config.flag_area_radius.set_success",
+                TeamService.describeDouble(radius)), true);
+        return 1;
+    }
+
+    private static int resetFlagAreaRadius(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setFlagAreaRadiusOverride(-1.0D);
+        send(source, Component.translatable("commands.castleflag.config.flag_area_radius.reset_success",
+                TeamService.describeDouble(CastleFlagConfig.flagAreaRadius())), true);
+        return 1;
+    }
+
+    private static int showFlagAreaSlowdown(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        double override = data.getFlagAreaSlowdownOverride();
+        send(source, Component.translatable("commands.castleflag.config.flag_area_slowdown.effective",
+                TeamService.describeDouble(TeamService.effectiveFlagAreaBlockBreakSlowdown(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                TeamService.describeDouble(CastleFlagConfig.flagAreaBlockBreakSlowdown())), true);
+        return 1;
+    }
+
+    private static int setFlagAreaSlowdown(CommandSourceStack source, double slowdown) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setFlagAreaSlowdownOverride(slowdown);
+        send(source, Component.translatable("commands.castleflag.config.flag_area_slowdown.set_success",
+                TeamService.describeDouble(slowdown)), true);
+        return 1;
+    }
+
+    private static int resetFlagAreaSlowdown(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setFlagAreaSlowdownOverride(-1.0D);
+        send(source, Component.translatable("commands.castleflag.config.flag_area_slowdown.reset_success",
+                TeamService.describeDouble(CastleFlagConfig.flagAreaBlockBreakSlowdown())), true);
         return 1;
     }
 }

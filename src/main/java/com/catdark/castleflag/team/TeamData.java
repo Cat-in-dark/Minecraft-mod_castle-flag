@@ -66,6 +66,12 @@ public class TeamData extends SavedData {
     /** Runtime capture-time override in seconds, or {@code -1} when the config file value applies. Set via {@code /castleflag config captureTime}. */
     private int captureTimeOverride = -1;
 
+    /** Runtime flag-area radius override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config flagAreaRadius}. */
+    private double flagAreaRadiusOverride = -1.0D;
+
+    /** Runtime enemy block-break slowdown override (0..1), or {@code -1} when the config file value applies. Set via {@code /castleflag config flagAreaSlowdown}. */
+    private double flagAreaSlowdownOverride = -1.0D;
+
     public TeamData() {
     }
 
@@ -211,6 +217,26 @@ public class TeamData extends SavedData {
         setDirty();
     }
 
+    /** Runtime flag-area radius override in blocks, or {@code -1} when the config file value applies. */
+    public double getFlagAreaRadiusOverride() {
+        return flagAreaRadiusOverride;
+    }
+
+    public void setFlagAreaRadiusOverride(double override) {
+        this.flagAreaRadiusOverride = override;
+        setDirty();
+    }
+
+    /** Runtime enemy block-break slowdown override (0..1), or {@code -1} when the config file value applies. */
+    public double getFlagAreaSlowdownOverride() {
+        return flagAreaSlowdownOverride;
+    }
+
+    public void setFlagAreaSlowdownOverride(double override) {
+        this.flagAreaSlowdownOverride = override;
+        setDirty();
+    }
+
     // ------------------------------------------------------------------ persistence
 
     public static TeamData load(CompoundTag tag) {
@@ -223,6 +249,12 @@ public class TeamData extends SavedData {
         }
         if (tag.contains("captureTimeOverride")) {
             data.captureTimeOverride = tag.getInt("captureTimeOverride");
+        }
+        if (tag.contains("flagAreaRadiusOverride")) {
+            data.flagAreaRadiusOverride = tag.getDouble("flagAreaRadiusOverride");
+        }
+        if (tag.contains("flagAreaSlowdownOverride")) {
+            data.flagAreaSlowdownOverride = tag.getDouble("flagAreaSlowdownOverride");
         }
         ListTag players = tag.getList("players", Tag.TAG_COMPOUND);
         for (Tag element : players) {
@@ -252,6 +284,8 @@ public class TeamData extends SavedData {
         tag.putInt("distanceOverride", distanceOverride);
         tag.putDouble("captureRadiusOverride", captureRadiusOverride);
         tag.putInt("captureTimeOverride", captureTimeOverride);
+        tag.putDouble("flagAreaRadiusOverride", flagAreaRadiusOverride);
+        tag.putDouble("flagAreaSlowdownOverride", flagAreaSlowdownOverride);
         ListTag players = new ListTag();
         for (Map.Entry<UUID, PlayerRecord> entry : records.entrySet()) {
             CompoundTag playerTag = new CompoundTag();

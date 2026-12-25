@@ -61,5 +61,15 @@
   "message.castleflag.capture_regressing": "Захват откатывается: %s",
   "message.castleflag.capture_complete": "Флаг захвачен: %s!",
   "message.castleflag.capture_complete_broadcast": "Захват флага завершён: %s в точке %s, %s, %s!",
-  "message.castleflag.break_creative_only": "Замковый флаг можно сломать только в творческом режиме. Захватите его вместо этого!"
+  "message.castleflag.break_creative_only": "Замковый флаг можно сломать только в творческом режиме. Захватите его вместо этого!",
+
+  "commands.castleflag.config.flag_area_radius.effective": "Радиус территории флага: %s блоков",
+  "commands.castleflag.config.flag_area_radius.set_success": "Радиус территории флага теперь: %s блоков. Применено сразу, перезапуск не нужен.",
+  "commands.castleflag.config.flag_area_radius.reset_success": "Командный радиус территории флага сброшен. Теперь действует конфиг: %s блоков",
+
+  "commands.castleflag.config.flag_area_slowdown.effective": "Замедление разрушения блоков врагом на территории флага: %s",
+  "commands.castleflag.config.flag_area_slowdown.set_success": "Замедление разрушения блоков врагом теперь: %s. Применено сразу.",
+  "commands.castleflag.config.flag_area_slowdown.reset_success": "Командное замедление сброшено. Теперь действует конфиг: %s",
+
+  "message.castleflag.storage_interact_blocked": "Нельзя открывать хранилища на территории чужой команды."
 }

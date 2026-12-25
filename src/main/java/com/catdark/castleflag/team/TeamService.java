@@ -1,5 +1,6 @@
 package com.catdark.castleflag.team;
 
+import com.catdark.castleflag.block.CastleFlagBlock;
 import com.catdark.castleflag.config.CastleFlagConfig;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -8,10 +9,13 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.DimensionDataStorage;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -27,6 +31,29 @@ import java.util.UUID;
 public final class TeamService {
     /** File name (without extension) of the saved team registry inside the overworld data folder. */
     public static final String DATA_NAME = "castleflag_teams";
+
+    /** A placed flag known to the server runtime (used for territory checks). The team is read live from the block state. */
+    public record FlagAnchor(ServerLevel level, BlockPos pos) {
+    }
+
+    /**
+     * Server-runtime registry of placed flags, maintained by {@code CastleFlagBlockEntity}
+     * lifecycle callbacks (register on load into a chunk, unregister on removal).
+     * Not persisted: anchors are rebuilt as flag chunks load after a restart.
+     */
+    private static final Set<FlagAnchor> FLAG_ANCHORS = new HashSet<>();
+
+    public static void registerFlagAnchor(ServerLevel level, BlockPos pos) {
+        FLAG_ANCHORS.add(new FlagAnchor(level, pos.immutable()));
+    }
+
+    public static void unregisterFlagAnchor(ServerLevel level, BlockPos pos) {
+        FLAG_ANCHORS.remove(new FlagAnchor(level, pos.immutable()));
+    }
+
+    public static void clearFlagAnchors() {
+        FLAG_ANCHORS.clear();
+    }
 
     /** Why a flag placement may be blocked. {@link #NONE} means placement is allowed. */
     public enum BlockReason {
@@ -270,5 +297,59 @@ public final class TeamService {
 
     public static Component describeCaptureRadius(double radius) {
         return Component.literal(formatCaptureRadius(radius));
+    }
+
+    // ------------------------------------------------------------------ flag territory
+
+    /** Effective flag-territory radius: a command-set override stored in world data wins over the config file. */
+    public static double effectiveFlagAreaRadius(TeamData data) {
+        double override = data.getFlagAreaRadiusOverride();
+        return override >= 0 ? override : CastleFlagConfig.flagAreaRadius();
+    }
+
+    /** Effective enemy block-break slowdown (0..1): a command-set override stored in world data wins over the config file. 1.0 means blocks cannot be destroyed. */
+    public static double effectiveFlagAreaBlockBreakSlowdown(TeamData data) {
+        double override = data.getFlagAreaSlowdownOverride();
+        double value = override >= 0 ? override : CastleFlagConfig.flagAreaBlockBreakSlowdown();
+        return Math.max(0.0D, Math.min(1.0D, value));
+    }
+
+    public static Component describeDouble(double value) {
+        return Component.literal(formatCaptureRadius(value));
+    }
+
+    /**
+     * Is the given position inside the territory of a flag belonging to the team opposing
+     * the player's team? Territory is a horizontal circle of the configured radius around each flag.
+     * Neutral players have no opposing team and are never affected.
+     */
+    public static boolean isInEnemyFlagTerritory(ServerPlayer player, TeamData data, double x, double z) {
+        FlagTeam playerTeam = data.getTeam(player.getUUID());
+        if (playerTeam.isNeutral()) {
+            return false;
+        }
+        if (!(player.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        double radius = effectiveFlagAreaRadius(data);
+        double radiusSq = radius * radius;
+        for (FlagAnchor anchor : FLAG_ANCHORS) {
+            if (anchor.level() != level) {
+                continue;
+            }
+            double dx = x - (anchor.pos().getX() + 0.5D);
+            double dz = z - (anchor.pos().getZ() + 0.5D);
+            if (dx * dx + dz * dz > radiusSq) {
+                continue;
+            }
+            BlockState flagState = level.getBlockState(anchor.pos());
+            if (flagState.getBlock() instanceof CastleFlagBlock) {
+                FlagTeam flagTeam = flagState.getValue(CastleFlagBlock.TEAM);
+                if (!flagTeam.isNeutral() && flagTeam != playerTeam) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

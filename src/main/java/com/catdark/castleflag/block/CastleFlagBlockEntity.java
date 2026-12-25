@@ -51,6 +51,22 @@ public class CastleFlagBlockEntity extends BlockEntity {
         super(ModBlockEntities.CASTLE_FLAG.get(), pos, state);
     }
 
+    @Override
+    public void setLevel(Level level) {
+        super.setLevel(level);
+        if (level instanceof ServerLevel serverLevel) {
+            TeamService.registerFlagAnchor(serverLevel, this.getBlockPos());
+        }
+    }
+
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        if (this.level instanceof ServerLevel serverLevel) {
+            TeamService.unregisterFlagAnchor(serverLevel, this.getBlockPos());
+        }
+    }
+
     public double captureProgress() {
         return captureProgress;
     }
