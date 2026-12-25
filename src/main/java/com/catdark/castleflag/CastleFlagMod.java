@@ -25,8 +25,11 @@ public class CastleFlagMod {
     public static final String MODID = "castleflag";
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public CastleFlagMod(FMLJavaModLoadingContext context) {
-        IEventBus modEventBus = context.getModEventBus();
+    // Forge 47.2.0 instantiates @Mod classes through a no-arg constructor
+    // (FMLModContainer.constructMod). The FMLJavaModLoadingContext constructor
+    // parameter was only added in later Forge versions, so use the static get().
+    public CastleFlagMod() {
+        IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
 
         ModBlocks.register(modEventBus);
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, CastleFlagConfig.SPEC);
