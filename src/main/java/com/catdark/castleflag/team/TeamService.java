@@ -193,7 +193,8 @@ public final class TeamService {
     }
 
     public static boolean isWithinPlacementLimit(ServerPlayer player, BlockPos pos, TeamData data) {
-        if (CastleFlagConfig.allowOperatorsBypassDistanceLimit() && player.hasPermission(2)) {
+        if (CastleFlagConfig.allowOperatorsBypassDistanceLimit()
+                && player.createCommandSourceStack().hasPermission(2)) {
             return true;
         }
         int limit = effectiveMaxDistance(data);

@@ -6,6 +6,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -28,7 +29,7 @@ public class CastleFlagMod {
         IEventBus modEventBus = context.getModEventBus();
 
         ModBlocks.register(modEventBus);
-        context.registerConfig(ModConfig.Type.SERVER, CastleFlagConfig.SPEC);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, CastleFlagConfig.SPEC);
 
         // No crafting recipe yet: put the flag into the Creative inventory so it can be tested.
         modEventBus.addListener(this::addCreativeModeTabsContents);
