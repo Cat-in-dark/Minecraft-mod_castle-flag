@@ -1,0 +1,289 @@
+package com.catdark.castleflag.command;
+
+import com.catdark.castleflag.CastleFlagMod;
+import com.catdark.castleflag.config.CastleFlagConfig;
+import com.catdark.castleflag.team.FlagTeam;
+import com.catdark.castleflag.team.TeamData;
+import com.catdark.castleflag.team.TeamService;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * The {@code /castleflag} command tree.
+ * <pre>
+ * /castleflag                                    own team (players) / usage hint (console)
+ * /castleflag list                               debug: who belongs to which team (incl. offline players)
+ * /castleflag info [player]                      team of a player + team sizes
+ * /castleflag assign &lt;player&gt; &lt;team1|team2|neutral&gt;   (permission 2) force-set a team, bypassing "first free"
+ * /castleflag clear &lt;player&gt;                        (permission 2) back to neutral
+ * /castleflag clearOffline &lt;name&gt;                   (permission 2) drop a stored record by username (offline-mode name changes)
+ * /castleflag config maxDistance                   show effective limit, its source and the centre
+ * /castleflag config maxDistance &lt;value&gt;           (permission 2) set limit now (0 = unlimited), stored in world data
+ * /castleflag config maxDistance reset             (permission 2) remove the override, config file value applies again
+ * </pre>
+ */
+@Mod.EventBusSubscriber(modid = CastleFlagMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+public final class CastleFlagCommands {
+
+    private CastleFlagCommands() {
+    }
+
+    @SubscribeEvent
+    public static void register(RegisterCommandsEvent event) {
+        CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
+        dispatcher.register(Commands.literal("castleflag")
+                .executes(context -> root(context.getSource()))
+                .then(Commands.literal("list")
+                        .executes(context -> list(context.getSource())))
+                .then(Commands.literal("info")
+                        .executes(context -> info(context.getSource(), context.getSource().getPlayerOrException()))
+                        .then(Commands.argument("player", EntityArgument.player())
+                                .executes(context -> info(context.getSource(), EntityArgument.getPlayer(context, "player")))))
+                .then(Commands.literal("assign")
+                        .requires(source -> source.hasPermission(2))
+                        .then(Commands.argument("player", EntityArgument.player())
+                                .then(Commands.argument("team", StringArgumentType.string())
+                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                                new String[]{"team1", "team2", "neutral"}, builder))
+                                        .executes(context -> assign(context.getSource(),
+                                                EntityArgument.getPlayer(context, "player"),
+                                                StringArgumentType.getString(context, "team"))))))
+                .then(Commands.literal("clear")
+                        .requires(source -> source.hasPermission(2))
+                        .then(Commands.argument("player", EntityArgument.player())
+                                .executes(context -> clear(context.getSource(),
+                                        EntityArgument.getPlayer(context, "player")))))
+                .then(Commands.literal("clearOffline")
+                        .requires(source -> source.hasPermission(2))
+                        .then(Commands.argument("name", StringArgumentType.string())
+                                .executes(context -> clearOffline(context.getSource(),
+                                        StringArgumentType.getString(context, "name")))))
+                .then(Commands.literal("config")
+                        .then(Commands.literal("maxDistance")
+                                .executes(context -> showMaxDistance(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetMaxDistance(context.getSource())))
+                                .then(Commands.argument("distance", IntegerArgumentType.integer(0, 1_000_000))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setMaxDistance(context.getSource(),
+                                                IntegerArgumentType.getInteger(context, "distance")))))));
+    }
+
+    // ------------------------------------------------------------------ feedback helpers
+
+    private static void send(CommandSourceStack source, Component message, boolean logToConsole) {
+        source.sendSuccess(() -> message, logToConsole);
+    }
+
+    private static String playerName(ServerPlayer player) {
+        return player.getGameProfile().getName();
+    }
+
+    private static String knownName(TeamData data, UUID uuid) {
+        String name = data.lastKnownName(uuid);
+        return name != null ? name : "?";
+    }
+
+    private static Component memberLine(MinecraftServer server, TeamData data, UUID uuid) {
+        boolean online = server.getPlayerList().getPlayer(uuid) != null;
+        Component status = online
+                ? Component.translatable("commands.castleflag.list.online")
+                : Component.translatable("commands.castleflag.list.offline");
+        return Component.translatable("commands.castleflag.list.member",
+                knownName(data, uuid), status, uuid.toString());
+    }
+
+    private static int countOnlineNeutrals(MinecraftServer server, TeamData data) {
+        int count = 0;
+        for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+            if (data.getTeam(online.getUUID()).isNeutral()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    // ------------------------------------------------------------------ /castleflag
+
+    private static int root(CommandSourceStack source) throws CommandSyntaxException {
+        if (source.getEntity() instanceof ServerPlayer player) {
+            return info(source, player);
+        }
+        send(source, Component.translatable("commands.castleflag.root.hint"), true);
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ list / info
+
+    private static int list(CommandSourceStack source) {
+        MinecraftServer server = source.getServer();
+        TeamData data = TeamService.getData(server);
+
+        send(source, Component.translatable("commands.castleflag.list.header")
+                .withStyle(ChatFormatting.GOLD), false);
+
+        for (FlagTeam team : new FlagTeam[]{FlagTeam.TEAM_1, FlagTeam.TEAM_2}) {
+            List<UUID> members = data.memberIds(team);
+            send(source, Component.translatable("commands.castleflag.list.team_header",
+                    team.displayName(), members.size()), false);
+            if (members.isEmpty()) {
+                send(source, Component.translatable("commands.castleflag.list.empty")
+                        .withStyle(ChatFormatting.GRAY), false);
+            } else {
+                for (UUID uuid : members) {
+                    send(source, memberLine(server, data, uuid), false);
+                }
+            }
+        }
+
+        // Neutral players who never logged in while the mod was running cannot be listed from storage,
+        // so this section is honestly limited to "currently online and without a team".
+        send(source, Component.translatable("commands.castleflag.list.neutral_header",
+                countOnlineNeutrals(server, data)), false);
+        boolean anyNeutralOnline = false;
+        for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+            if (data.getTeam(online.getUUID()).isNeutral()) {
+                anyNeutralOnline = true;
+                send(source, memberLine(server, data, online.getUUID()), false);
+            }
+        }
+        if (!anyNeutralOnline) {
+            send(source, Component.translatable("commands.castleflag.list.empty")
+                    .withStyle(ChatFormatting.GRAY), false);
+        }
+        return 1;
+    }
+
+    private static int info(CommandSourceStack source, ServerPlayer target) {
+        MinecraftServer server = source.getServer();
+        TeamData data = TeamService.getData(server);
+        FlagTeam team = data.getTeam(target.getUUID());
+
+        MutableComponent teamLine = Component.translatable("commands.castleflag.info.player",
+                playerName(target), team.displayName());
+        send(source, teamLine, false);
+        send(source, Component.translatable("commands.castleflag.info.counts",
+                data.count(FlagTeam.TEAM_1), data.count(FlagTeam.TEAM_2),
+                countOnlineNeutrals(server, data)), false);
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ assign / clear (admin)
+
+    private static int assign(CommandSourceStack source, ServerPlayer target, String teamArg) {
+        FlagTeam team = FlagTeam.fromCommandArg(teamArg);
+        if (team == null) {
+            source.sendFailure(Component.translatable("commands.castleflag.assign.invalid_team", teamArg)
+                    .withStyle(ChatFormatting.RED));
+            return 0;
+        }
+        MinecraftServer server = source.getServer();
+        TeamService.assign(server, target.getUUID(), playerName(target), team);
+        send(source, Component.translatable("commands.castleflag.assign.success",
+                playerName(target), team.displayName()), true);
+        target.sendSystemMessage(Component.translatable("commands.castleflag.assign.target", team.displayName())
+                .withStyle(team.color()));
+        return 1;
+    }
+
+    private static int clear(CommandSourceStack source, ServerPlayer target) {
+        MinecraftServer server = source.getServer();
+        TeamData data = TeamService.getData(server);
+        FlagTeam previous = data.getTeam(target.getUUID());
+        if (previous.isNeutral()) {
+            send(source, Component.translatable("commands.castleflag.clear.already_neutral",
+                    playerName(target)), true);
+            return 0;
+        }
+        TeamService.clear(server, target.getUUID(), playerName(target));
+        send(source, Component.translatable("commands.castleflag.clear.success",
+                playerName(target), previous.displayName()), true);
+        target.sendSystemMessage(Component.translatable("commands.castleflag.clear.target")
+                .withStyle(ChatFormatting.GRAY));
+        return 1;
+    }
+
+    /**
+     * Removes a stored record by username. This exists for offline-mode servers:
+     * there a player's UUID is derived from the username, so after a name change the old
+     * record would keep occupying a team slot forever unless an operator removes it.
+     */
+    private static int clearOffline(CommandSourceStack source, String nameArg) {
+        MinecraftServer server = source.getServer();
+        TeamData data = TeamService.getData(server);
+        Optional<UUID> found = data.findByName(nameArg);
+        if (found.isEmpty()) {
+            source.sendFailure(Component.translatable("commands.castleflag.clear_offline.not_found", nameArg)
+                    .withStyle(ChatFormatting.RED));
+            return 0;
+        }
+        UUID uuid = found.get();
+        FlagTeam previous = data.getTeam(uuid);
+        String knownName = knownName(data, uuid);
+        TeamService.clear(server, uuid, knownName);
+        send(source, Component.translatable("commands.castleflag.clear_offline.success",
+                knownName, previous.displayName()), true);
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ config maxDistance
+
+    private static int showMaxDistance(CommandSourceStack source) {
+        MinecraftServer server = source.getServer();
+        TeamData data = TeamService.getData(server);
+        int override = data.getDistanceOverride();
+        int configValue = CastleFlagConfig.maxDistanceFromOrigin();
+        int effective = TeamService.effectiveMaxDistance(data);
+
+        send(source, Component.translatable("commands.castleflag.config.effective",
+                TeamService.describeLimit(effective)), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                TeamService.describeLimit(configValue)), true);
+        send(source, Component.translatable("commands.castleflag.config.center",
+                CastleFlagConfig.centerX(), CastleFlagConfig.centerZ()), true);
+        if (source.getEntity() instanceof ServerPlayer player) {
+            int distance = (int) Math.floor(TeamService.horizontalDistance(player.blockPosition()));
+            send(source, Component.translatable("commands.castleflag.config.your_distance", distance), true);
+        }
+        return 1;
+    }
+
+    private static int setMaxDistance(CommandSourceStack source, int distance) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setDistanceOverride(distance);
+        send(source, Component.translatable("commands.castleflag.config.set_success",
+                TeamService.describeLimit(distance)), true);
+        return 1;
+    }
+
+    private static int resetMaxDistance(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setDistanceOverride(-1);
+        send(source, Component.translatable("commands.castleflag.config.reset_success",
+                TeamService.describeLimit(CastleFlagConfig.maxDistanceFromOrigin())), true);
+        return 1;
+    }
+}

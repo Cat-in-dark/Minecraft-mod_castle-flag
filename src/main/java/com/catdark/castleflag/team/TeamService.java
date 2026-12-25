@@ -1,0 +1,247 @@
+package com.catdark.castleflag.team;
+
+import com.catdark.castleflag.config.CastleFlagConfig;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.DimensionDataStorage;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Scoreboard;
+
+import java.util.UUID;
+
+/**
+ * All gameplay rules around teams and flag placement, in one place:
+ * first-free-team assignment, the distance limit around the world origin,
+ * persistence through {@link TeamData} and mirroring into vanilla scoreboard teams
+ * (so team membership and colours show up in the tab list).
+ * <p>
+ * Everything here runs on the logical server only. Team identity is the player's UUID;
+ * nothing ever asks Mojang services who the player is, which is what makes the mod
+ * work the same on offline-mode ("unlicensed") servers.
+ */
+public final class TeamService {
+    /** File name (without extension) of the saved team registry inside the overworld data folder. */
+    public static final String DATA_NAME = "castleflag_teams";
+
+    /** Why a flag placement may be blocked. {@link #NONE} means placement is allowed. */
+    public enum BlockReason {
+        NONE,
+        TOO_FAR,
+        NO_FREE_TEAM
+    }
+
+    /**
+     * Outcome of resolving a placement for a player, without changing any state yet.
+     *
+     * @param team          team the placed flag should show (the player's current team, the first free team, or neutral when blocked)
+     * @param newlyAssigned true when placing this flag would newly move a neutral player into {@code team}
+     * @param blockedReason why placement must be denied, or {@link BlockReason#NONE}
+     */
+    public record PlacementDecision(FlagTeam team, boolean newlyAssigned, BlockReason blockedReason) {
+        public boolean blocked() {
+            return blockedReason != BlockReason.NONE;
+        }
+    }
+
+    private TeamService() {
+    }
+
+    // ------------------------------------------------------------------ storage access
+
+    /**
+     * Returns the (single, global) team registry. It always lives in the overworld data
+     * storage, no matter which dimension the caller is in, so teams are global across dimensions.
+     */
+    public static TeamData getData(MinecraftServer server) {
+        ServerLevel overworld = server.getLevel(Level.OVERWORLD);
+        if (overworld == null) {
+            throw new IllegalStateException("CastleFlag: overworld level is not loaded yet");
+        }
+        DimensionDataStorage storage = overworld.getDataStorage();
+        // computeIfAbsent loads castleflag_teams.dat from disk on first access in this session
+        // (or creates a fresh registry via TeamData::new when there is no file yet).
+        return storage.computeIfAbsent(TeamData::load, TeamData::new, DATA_NAME);
+    }
+
+    public static TeamData getData(ServerLevel level) {
+        MinecraftServer server = level.getServer();
+        if (server == null) {
+            throw new IllegalStateException("CastleFlag: level has no server");
+        }
+        return getData(server);
+    }
+
+    // ------------------------------------------------------------------ login / bookkeeping
+
+    /**
+     * Refreshes the stored record of a freshly logged-in player and re-syncs their
+     * scoreboard team entry (entries are keyed by username, which can differ from last time
+     * on offline-mode servers).
+     */
+    public static void touchPlayer(ServerPlayer player) {
+        MinecraftServer server = player.level().getServer();
+        if (server == null) {
+            return;
+        }
+        TeamData data = getData(server);
+        String previousName = data.lastKnownName(player.getUUID());
+        data.recordLogin(player.getUUID(), player.getGameProfile().getName());
+        Scoreboard scoreboard = server.getScoreboard();
+        if (previousName != null && !previousName.equals(player.getGameProfile().getName())) {
+            scoreboard.removePlayerFromTeam(previousName);
+        }
+        syncScoreboard(server, player.getGameProfile().getName(), data.getTeam(player.getUUID()));
+    }
+
+    // ------------------------------------------------------------------ assignment
+
+    /**
+     * Assigns a team and mirrors it into the scoreboard. Sends no chat messages;
+     * callers decide what to tell the affected players.
+     */
+    public static void assign(MinecraftServer server, UUID uuid, String name, FlagTeam team) {
+        TeamData data = getData(server);
+        data.setTeam(uuid, name, team);
+        syncScoreboard(server, name, team);
+    }
+
+    /** Removes a player from their team (back to neutral) and from the scoreboard team. */
+    public static void clear(MinecraftServer server, UUID uuid, String name) {
+        TeamData data = getData(server);
+        data.remove(uuid);
+        syncScoreboard(server, name, FlagTeam.NEUTRAL);
+    }
+
+    /**
+     * Called after a neutral player successfully placed a castle flag and thereby joined a team:
+     * persists the assignment, mirrors it into the scoreboard, tells the player and
+     * (optionally, see config) everybody else.
+     */
+    public static void assignFromFlagPlacement(ServerPlayer player, FlagTeam team) {
+        MinecraftServer server = player.level().getServer();
+        if (server == null) {
+            return;
+        }
+        assign(server, player.getUUID(), player.getGameProfile().getName(), team);
+        player.sendSystemMessage(Component.translatable("message.castleflag.team_assigned", team.displayName())
+                .withStyle(team.color()));
+        if (CastleFlagConfig.broadcastTeamAssignment()) {
+            Component broadcast = Component.translatable("message.castleflag.team_assigned_broadcast",
+                    player.getGameProfile().getName(), team.displayName());
+            for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+                if (online != player) {
+                    online.sendSystemMessage(broadcast);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ placement rules
+
+    /**
+     * Decides what placing a flag would do for this player, without changing state:
+     * team members keep their team, neutral players get the first free team,
+     * and neutral players are blocked when both teams already have at least one member.
+     */
+    public static PlacementDecision resolvePlacement(TeamData data, UUID uuid) {
+        FlagTeam current = data.getTeam(uuid);
+        if (!current.isNeutral()) {
+            return new PlacementDecision(current, false, BlockReason.NONE);
+        }
+        FlagTeam free = FlagTeam.firstFreeTeam(data.count(FlagTeam.TEAM_1), data.count(FlagTeam.TEAM_2));
+        if (free.isNeutral()) {
+            return new PlacementDecision(FlagTeam.NEUTRAL, false, BlockReason.NO_FREE_TEAM);
+        }
+        return new PlacementDecision(free, true, BlockReason.NONE);
+    }
+
+    /**
+     * Full placement check: first the distance limit around the centre, then team availability.
+     */
+    public static BlockReason checkPlacement(ServerLevel level, ServerPlayer player, BlockPos pos, TeamData data) {
+        if (!isWithinPlacementLimit(player, pos, data)) {
+            return BlockReason.TOO_FAR;
+        }
+        return resolvePlacement(data, player.getUUID()).blockedReason();
+    }
+
+    /** Sends the rejection message matching a {@link BlockReason} to the player. */
+    public static void sendBlockedMessage(ServerPlayer player, BlockReason reason, BlockPos pos, TeamData data) {
+        switch (reason) {
+            case TOO_FAR -> player.sendSystemMessage(Component.translatable("message.castleflag.flag_too_far",
+                    (int) Math.floor(horizontalDistance(pos)),
+                    effectiveMaxDistance(data)).withStyle(ChatFormatting.RED));
+            case NO_FREE_TEAM -> player.sendSystemMessage(Component.translatable("message.castleflag.no_free_team")
+                    .withStyle(ChatFormatting.RED));
+            case NONE -> {
+                // placement is allowed, nothing to report
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ distance limit
+
+    /** Effective limit: a command-set override stored in world data wins over the config file. {@code 0} means unlimited. */
+    public static int effectiveMaxDistance(TeamData data) {
+        int override = data.getDistanceOverride();
+        return override >= 0 ? override : CastleFlagConfig.maxDistanceFromOrigin();
+    }
+
+    public static boolean isWithinPlacementLimit(ServerPlayer player, BlockPos pos, TeamData data) {
+        if (CastleFlagConfig.allowOperatorsBypassDistanceLimit() && player.hasPermission(2)) {
+            return true;
+        }
+        int limit = effectiveMaxDistance(data);
+        if (limit <= 0) {
+            return true;
+        }
+        long dx = (long) pos.getX() - CastleFlagConfig.centerX();
+        long dz = (long) pos.getZ() - CastleFlagConfig.centerZ();
+        long limitSquared = (long) limit * (long) limit;
+        return dx * dx + dz * dz <= limitSquared;
+    }
+
+    /** Horizontal (X/Z) distance from the configured placement centre to the given position, in blocks. */
+    public static double horizontalDistance(BlockPos pos) {
+        double dx = (double) pos.getX() - CastleFlagConfig.centerX();
+        double dz = (double) pos.getZ() - CastleFlagConfig.centerZ();
+        return Math.sqrt(dx * dx + dz * dz);
+    }
+
+    // ------------------------------------------------------------------ scoreboard mirror
+
+    /**
+     * Mirrors a player's team into the vanilla scoreboard teams {@code cf_team1}/{@code cf_team2}
+     * so membership is visible in the tab list. The {@link TeamData} registry stays authoritative;
+     * scoreboard entries are re-synced on login and on every assignment.
+     */
+    private static void syncScoreboard(MinecraftServer server, String playerName, FlagTeam team) {
+        Scoreboard scoreboard = server.getScoreboard();
+        if (team.isNeutral() || team.scoreboardName() == null) {
+            scoreboard.removePlayerFromTeam(playerName);
+            return;
+        }
+        PlayerTeam scoreboardTeam = scoreboard.getPlayerTeam(team.scoreboardName());
+        if (scoreboardTeam == null) {
+            scoreboardTeam = scoreboard.addPlayerTeam(team.scoreboardName());
+        }
+        scoreboardTeam.setColor(team.color());
+        scoreboardTeam.setDisplayName(team.displayName());
+        // Scores are stored by username; leave whatever team the name was in before, then join the right one.
+        scoreboard.removePlayerFromTeam(playerName);
+        scoreboard.addPlayerToTeam(playerName, scoreboardTeam);
+    }
+
+    /** Human-readable limit for messages: a number, or "unlimited (0)" for the unlimited case. */
+    public static Component describeLimit(int limit) {
+        if (limit <= 0) {
+            return Component.translatable("commands.castleflag.config.unlimited");
+        }
+        return Component.literal(Integer.toString(limit));
+    }
+}
