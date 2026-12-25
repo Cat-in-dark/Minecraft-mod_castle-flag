@@ -57,7 +57,8 @@ public class CastleFlagBlockEntity extends BlockEntity {
         super.setLevel(level);
         if (level instanceof ServerLevel serverLevel) {
             TeamService.registerFlagAnchor(serverLevel, this.getBlockPos());
-            ModNetwork.broadcast(serverLevel.getServer());
+            // Deferred: setLevel runs while chunks load; the packet goes out at end of tick.
+            ModNetwork.requestSync();
         }
     }
 
@@ -66,7 +67,8 @@ public class CastleFlagBlockEntity extends BlockEntity {
         super.setRemoved();
         if (this.level instanceof ServerLevel serverLevel) {
             TeamService.unregisterFlagAnchor(serverLevel, this.getBlockPos());
-            ModNetwork.broadcast(serverLevel.getServer());
+            // Deferred to end of tick, same as in setLevel.
+            ModNetwork.requestSync();
         }
     }
 
@@ -233,8 +235,8 @@ public class CastleFlagBlockEntity extends BlockEntity {
         wasProgressing = false;
         setChanged();
 
-        // The flag changed team: clients must relearn whose territory this is.
-        ModNetwork.broadcast(level.getServer());
+        // The flag changed team: clients must relearn whose territory this is (sent at tick end).
+        ModNetwork.requestSync();
 
         for (ServerPlayer capturer : capturers) {
             capturer.sendSystemMessage(Component.translatable("message.castleflag.capture_complete",

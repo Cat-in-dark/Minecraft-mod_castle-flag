@@ -16,6 +16,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -39,8 +40,10 @@ public final class ModEvents {
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             TeamService.touchPlayer(player);
-            // Give the client the territory state so it can slow its own break prediction to match the server.
-            ModNetwork.sendTo(player);
+            // The client needs the territory state to slow its own break prediction to match the
+            // server. Only request a sync here (flushed at tick end for everyone, including this
+            // freshly logged-in player) — sending during login/chunk loading is unsafe.
+            ModNetwork.requestSync();
         }
     }
 
@@ -171,6 +174,20 @@ public final class ModEvents {
             event.setCanceled(true);
             player.sendSystemMessage(Component.translatable("message.castleflag.storage_interact_blocked")
                     .withStyle(ChatFormatting.RED));
+        }
+    }
+
+    /**
+     * Flushes pending territory syncs at the end of a server tick. Territory changes are
+     * detected in places that must not send packets synchronously (block entity loading
+     * during chunk load, capture completion, login), so they only mark the state dirty via
+     * {@link ModNetwork#requestSync()}; this handler performs the actual broadcast from a
+     * safe point where the player list is settled and no chunk is mid-load on this thread.
+     */
+    @SubscribeEvent
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            ModNetwork.flushIfDirty(event.getServer());
         }
     }
 

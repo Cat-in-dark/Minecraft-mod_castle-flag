@@ -30,6 +30,16 @@ public final class ModNetwork {
             version -> true,
             version -> true);
 
+    /**
+     * Set whenever the territory state changes; flushed at the end of a server tick
+     * (see {@code ModEvents.onServerTick}). Sending synchronously from inside
+     * block-entity/chunk loading is unsafe — building the packet reads flag block
+     * states, which must never force chunk loads on the loading thread — so changes
+     * detected there only record this flag and the broadcast happens from the tick
+     * loop, where the main thread is free to run chunk loading and packet handling.
+     */
+    private static volatile boolean dirty = false;
+
     private ModNetwork() {
     }
 
@@ -38,20 +48,21 @@ public final class ModNetwork {
                 TerritorySyncPacket::encode, TerritorySyncPacket::decode, TerritorySyncPacket::handle);
     }
 
-    /** Sends the current territory state to one player (used right after login). */
-    public static void sendTo(ServerPlayer player) {
-        MinecraftServer server = player.level().getServer();
-        if (server == null) {
-            return;
-        }
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), buildPacket(server));
+    /**
+     * Records that the territory state changed and must be re-sent to all clients.
+     * Safe to call from anywhere (including during chunk loading and login);
+     * the actual broadcast happens at the end of the current/next server tick.
+     */
+    public static void requestSync() {
+        dirty = true;
     }
 
-    /** Sends the current territory state to every online player (used after any territory change). */
-    public static void broadcast(MinecraftServer server) {
-        if (server == null) {
+    /** If a sync was requested, sends the current territory state to every online player. Called at the end of each server tick. */
+    public static void flushIfDirty(MinecraftServer server) {
+        if (!dirty || server == null) {
             return;
         }
+        dirty = false;
         TerritorySyncPacket packet = buildPacket(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
@@ -62,6 +73,12 @@ public final class ModNetwork {
         TeamData data = TeamService.getData(server);
         List<TerritorySyncPacket.Entry> entries = new ArrayList<>();
         for (TeamService.FlagAnchor anchor : TeamService.flagAnchors()) {
+            // Never force a chunk load while building a packet: getBlockState on an
+            // unloaded chunk loads/generates it synchronously, which can deadlock the
+            // server main thread when the sync runs while that chunk is still loading.
+            if (!anchor.level().hasChunkAt(anchor.pos())) {
+                continue;
+            }
             BlockState state = anchor.level().getBlockState(anchor.pos());
             if (!(state.getBlock() instanceof CastleFlagBlock)) {
                 continue;

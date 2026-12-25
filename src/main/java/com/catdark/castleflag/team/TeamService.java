@@ -49,21 +49,32 @@ public final class TeamService {
      */
     private static final Set<FlagAnchor> FLAG_ANCHORS = new HashSet<>();
 
+    // Anchor bookkeeping runs while chunks load/unload; keep every access synchronized and
+    // hand out copies, so iteration (territory checks, sync packet building) can never hit
+    // a concurrent modification.
     public static void registerFlagAnchor(ServerLevel level, BlockPos pos) {
-        FLAG_ANCHORS.add(new FlagAnchor(level, pos.immutable()));
+        synchronized (FLAG_ANCHORS) {
+            FLAG_ANCHORS.add(new FlagAnchor(level, pos.immutable()));
+        }
     }
 
     public static void unregisterFlagAnchor(ServerLevel level, BlockPos pos) {
-        FLAG_ANCHORS.remove(new FlagAnchor(level, pos.immutable()));
+        synchronized (FLAG_ANCHORS) {
+            FLAG_ANCHORS.remove(new FlagAnchor(level, pos.immutable()));
+        }
     }
 
     public static void clearFlagAnchors() {
-        FLAG_ANCHORS.clear();
+        synchronized (FLAG_ANCHORS) {
+            FLAG_ANCHORS.clear();
+        }
     }
 
     /** Snapshot of the currently registered flag anchors (used to build client territory sync packets). */
     public static List<FlagAnchor> flagAnchors() {
-        return new ArrayList<>(FLAG_ANCHORS);
+        synchronized (FLAG_ANCHORS) {
+            return new ArrayList<>(FLAG_ANCHORS);
+        }
     }
 
     /** Why a flag placement may be blocked. {@link #NONE} means placement is allowed. */
@@ -344,7 +355,7 @@ public final class TeamService {
         }
         double radius = effectiveFlagAreaRadius(data);
         double radiusSq = radius * radius;
-        for (FlagAnchor anchor : FLAG_ANCHORS) {
+        for (FlagAnchor anchor : flagAnchors()) {
             if (anchor.level() != level) {
                 continue;
             }
