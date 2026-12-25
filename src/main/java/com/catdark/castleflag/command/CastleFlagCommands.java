@@ -6,6 +6,7 @@ import com.catdark.castleflag.team.FlagTeam;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -77,6 +78,7 @@ public final class CastleFlagCommands {
                                 .executes(context -> clearOffline(context.getSource(),
                                         StringArgumentType.getString(context, "name")))))
                 .then(Commands.literal("config")
+                        .executes(context -> showConfigSummary(context.getSource()))
                         .then(Commands.literal("maxDistance")
                                 .executes(context -> showMaxDistance(context.getSource()))
                                 .then(Commands.literal("reset")
@@ -85,7 +87,25 @@ public final class CastleFlagCommands {
                                 .then(Commands.argument("distance", IntegerArgumentType.integer(0, 1_000_000))
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> setMaxDistance(context.getSource(),
-                                                IntegerArgumentType.getInteger(context, "distance")))))));
+                                                IntegerArgumentType.getInteger(context, "distance")))))
+                        .then(Commands.literal("captureRadius")
+                                .executes(context -> showCaptureRadius(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetCaptureRadius(context.getSource())))
+                                .then(Commands.argument("radius", DoubleArgumentType.doubleArg(0.5D, 64.0D))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setCaptureRadius(context.getSource(),
+                                                DoubleArgumentType.getDouble(context, "radius")))))
+                        .then(Commands.literal("captureTime")
+                                .executes(context -> showCaptureTime(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetCaptureTime(context.getSource())))
+                                .then(Commands.argument("seconds", IntegerArgumentType.integer(1, 3600))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setCaptureTime(context.getSource(),
+                                                IntegerArgumentType.getInteger(context, "seconds")))))));
     }
 
     // ------------------------------------------------------------------ feedback helpers
@@ -284,6 +304,79 @@ public final class CastleFlagCommands {
         data.setDistanceOverride(-1);
         send(source, Component.translatable("commands.castleflag.config.reset_success",
                 TeamService.describeLimit(CastleFlagConfig.maxDistanceFromOrigin())), true);
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ config capture radius / time
+
+    private static int showConfigSummary(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        send(source, Component.translatable("commands.castleflag.config.effective",
+                TeamService.describeLimit(TeamService.effectiveMaxDistance(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.capture_radius.effective",
+                TeamService.describeCaptureRadius(TeamService.effectiveCaptureRadius(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.capture_time.effective",
+                Component.literal(Integer.toString(TeamService.effectiveCaptureTimeSeconds(data)))), true);
+        return 1;
+    }
+
+    private static int showCaptureRadius(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        double override = data.getCaptureRadiusOverride();
+        send(source, Component.translatable("commands.castleflag.config.capture_radius.effective",
+                TeamService.describeCaptureRadius(TeamService.effectiveCaptureRadius(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                TeamService.describeCaptureRadius(CastleFlagConfig.captureRadius())), true);
+        return 1;
+    }
+
+    private static int setCaptureRadius(CommandSourceStack source, double radius) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setCaptureRadiusOverride(radius);
+        send(source, Component.translatable("commands.castleflag.config.capture_radius.set_success",
+                TeamService.describeCaptureRadius(radius)), true);
+        return 1;
+    }
+
+    private static int resetCaptureRadius(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setCaptureRadiusOverride(-1.0D);
+        send(source, Component.translatable("commands.castleflag.config.capture_radius.reset_success",
+                TeamService.describeCaptureRadius(CastleFlagConfig.captureRadius())), true);
+        return 1;
+    }
+
+    private static int showCaptureTime(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        int override = data.getCaptureTimeOverride();
+        send(source, Component.translatable("commands.castleflag.config.capture_time.effective",
+                Component.literal(Integer.toString(TeamService.effectiveCaptureTimeSeconds(data)))), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                Component.literal(Integer.toString(CastleFlagConfig.captureTimeSeconds()))), true);
+        return 1;
+    }
+
+    private static int setCaptureTime(CommandSourceStack source, int seconds) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setCaptureTimeOverride(seconds);
+        send(source, Component.translatable("commands.castleflag.config.capture_time.set_success",
+                Component.literal(Integer.toString(seconds))), true);
+        return 1;
+    }
+
+    private static int resetCaptureTime(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setCaptureTimeOverride(-1);
+        send(source, Component.translatable("commands.castleflag.config.capture_time.reset_success",
+                Component.literal(Integer.toString(CastleFlagConfig.captureTimeSeconds()))), true);
         return 1;
     }
 }

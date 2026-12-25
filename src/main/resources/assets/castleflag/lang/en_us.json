@@ -43,5 +43,23 @@
   "commands.castleflag.config.center": "Center: X=%s, Z=%s",
   "commands.castleflag.config.your_distance": "Your distance from the center: %s blocks",
   "commands.castleflag.config.set_success": "Max flag placement distance set to %s. Applies immediately, no restart needed.",
-  "commands.castleflag.config.reset_success": "Command override cleared. Max distance now comes from the config file: %s"
+  "commands.castleflag.config.reset_success": "Command override cleared. Max distance now comes from the config file: %s",
+
+  "commands.castleflag.config.capture_radius.effective": "Capture radius: %s blocks",
+  "commands.castleflag.config.capture_radius.set_success": "Capture radius set to %s blocks. Applies immediately, no restart needed.",
+  "commands.castleflag.config.capture_radius.reset_success": "Command override cleared. Capture radius now comes from the config file: %s blocks",
+
+  "commands.castleflag.config.capture_time.effective": "Capture time: %s seconds",
+  "commands.castleflag.config.capture_time.set_success": "Capture time set to %s seconds. Applies immediately, no restart needed.",
+  "commands.castleflag.config.capture_time.reset_success": "Command override cleared. Capture time now comes from the config file: %s seconds",
+
+  "message.castleflag.capture_started": "Your team is capturing the flag at %s, %s, %s!",
+  "message.castleflag.capture_started_broadcast": "%s began capturing a flag at %s, %s, %s!",
+  "message.castleflag.capture_paused": "Capture stopped: an opposing player is in the zone.",
+  "message.castleflag.capture_progress": "Capturing: %s (%s)",
+  "message.castleflag.capture_held": "Capture held: %s — opposing player in the zone.",
+  "message.castleflag.capture_regressing": "Capture regressing: %s",
+  "message.castleflag.capture_complete": "Flag captured by %s!",
+  "message.castleflag.capture_complete_broadcast": "%s captured the flag at %s, %s, %s!",
+  "message.castleflag.break_creative_only": "A castle flag can only be broken in Creative mode. Capture it instead!"
 }

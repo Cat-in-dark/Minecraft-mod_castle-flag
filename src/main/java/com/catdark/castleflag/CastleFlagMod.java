@@ -1,6 +1,7 @@
 package com.catdark.castleflag;
 
 import com.catdark.castleflag.config.CastleFlagConfig;
+import com.catdark.castleflag.registry.ModBlockEntities;
 import com.catdark.castleflag.registry.ModBlocks;
 import com.mojang.logging.LogUtils;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -32,6 +33,7 @@ public class CastleFlagMod {
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
 
         ModBlocks.register(modEventBus);
+        ModBlockEntities.register(modEventBus);
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, CastleFlagConfig.SPEC);
 
         // No crafting recipe yet: put the flag into the Creative inventory so it can be tested.

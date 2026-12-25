@@ -245,4 +245,30 @@ public final class TeamService {
         }
         return Component.literal(Integer.toString(limit));
     }
+
+    // ------------------------------------------------------------------ capture settings
+
+    /** Effective capture-zone radius: a command-set override stored in world data wins over the config file. */
+    public static double effectiveCaptureRadius(TeamData data) {
+        double override = data.getCaptureRadiusOverride();
+        return override >= 0 ? override : CastleFlagConfig.captureRadius();
+    }
+
+    /** Effective capture time in seconds: a command-set override stored in world data wins over the config file. */
+    public static int effectiveCaptureTimeSeconds(TeamData data) {
+        int override = data.getCaptureTimeOverride();
+        return override >= 0 ? override : CastleFlagConfig.captureTimeSeconds();
+    }
+
+    /** Formats a capture radius for messages: "3" for whole numbers, "2.5" otherwise. */
+    public static String formatCaptureRadius(double radius) {
+        if (radius == Math.rint(radius)) {
+            return Long.toString((long) radius);
+        }
+        return Double.toString(radius);
+    }
+
+    public static Component describeCaptureRadius(double radius) {
+        return Component.literal(formatCaptureRadius(radius));
+    }
 }

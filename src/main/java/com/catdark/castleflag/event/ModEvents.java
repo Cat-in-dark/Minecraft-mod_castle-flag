@@ -4,6 +4,8 @@ import com.catdark.castleflag.CastleFlagMod;
 import com.catdark.castleflag.block.CastleFlagBlock;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -48,6 +50,21 @@ public final class ModEvents {
         if (blocked != TeamService.BlockReason.NONE) {
             event.setCanceled(true);
             TeamService.sendBlockedMessage(player, blocked, event.getPos(), data);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onBlockBreak(BlockEvent.BreakEvent event) {
+        if (!(event.getState().getBlock() instanceof CastleFlagBlock)) {
+            return;
+        }
+        if (event.getPlayer().getAbilities().instabuild) {
+            return; // Creative mode may break flags (cleanup, world editing, tests)
+        }
+        event.setCanceled(true);
+        if (event.getPlayer() instanceof ServerPlayer player) {
+            player.sendSystemMessage(Component.translatable("message.castleflag.break_creative_only")
+                    .withStyle(ChatFormatting.RED));
         }
     }
 }

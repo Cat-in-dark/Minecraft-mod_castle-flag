@@ -1,0 +1,266 @@
+package com.catdark.castleflag.block;
+
+import com.catdark.castleflag.config.CastleFlagConfig;
+import com.catdark.castleflag.registry.ModBlockEntities;
+import com.catdark.castleflag.team.FlagTeam;
+import com.catdark.castleflag.team.TeamData;
+import com.catdark.castleflag.team.TeamService;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import org.joml.Vector3f;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Per-flag capture state, ticked on the server while the flag chunk is loaded.
+ * <p>
+ * Rules (radius / time configurable in {@code flagCapture}, see config and
+ * {@code /castleflag config captureRadius|captureTime}):
+ * <ul>
+ *   <li>an opposing team's player inside the capture zone (horizontal radius around the flag)
+ *       captures it over the capture time — provided no player of the flag's own team is inside;</li>
+ *   <li>if a player of the flag's team (or, for a neutral flag, of the other enemy team) is inside,
+ *       the capture is held: progress neither grows nor shrinks;</li>
+ *   <li>if the capturing player leaves the zone, progress regresses at the same speed it grew;</li>
+ *   <li>at 100% the flag flips to the capturing team and the progress resets.</li>
+ * </ul>
+ * Progress and capturing team are saved in the block entity NBT, so an unfinished
+ * capture survives restarts and chunk unloads. Neutral players never take part.
+ */
+public class CastleFlagBlockEntity extends BlockEntity {
+    private double captureProgress = 0.0D;
+    private FlagTeam capturingTeam = FlagTeam.NEUTRAL;
+    private int tickCounter = 0;
+    /** Transient (not saved): whether the previous tick was progressing, to announce pauses only once. */
+    private boolean wasProgressing = false;
+
+    public CastleFlagBlockEntity(BlockPos pos, BlockState state) {
+        super(ModBlockEntities.CASTLE_FLAG.get(), pos, state);
+    }
+
+    public double captureProgress() {
+        return captureProgress;
+    }
+
+    public FlagTeam capturingTeam() {
+        return capturingTeam;
+    }
+
+    // ------------------------------------------------------------------ persistence
+
+    @Override
+    public void saveAdditional(CompoundTag tag) {
+        super.saveAdditional(tag);
+        tag.putDouble("captureProgress", captureProgress);
+        tag.putString("capturingTeam", capturingTeam.getSerializedName());
+    }
+
+    @Override
+    public void load(CompoundTag tag) {
+        super.load(tag);
+        captureProgress = Math.max(0.0D, Math.min(1.0D, tag.getDouble("captureProgress")));
+        capturingTeam = FlagTeam.bySerializedName(tag.getString("capturingTeam"));
+    }
+
+    // ------------------------------------------------------------------ ticking
+
+    public static void serverTick(Level level, BlockPos pos, BlockState state, CastleFlagBlockEntity flag) {
+        flag.tickCapture((ServerLevel) level, pos, state);
+    }
+
+    private void tickCapture(ServerLevel level, BlockPos pos, BlockState state) {
+        tickCounter++;
+        if (tickCounter > 10_000_000) {
+            tickCounter = 0;
+        }
+
+        TeamData data = TeamService.getData(level);
+        FlagTeam flagTeam = state.getValue(CastleFlagBlock.TEAM);
+        double radius = TeamService.effectiveCaptureRadius(data);
+        int captureSeconds = TeamService.effectiveCaptureTimeSeconds(data);
+
+        double centerX = pos.getX() + 0.5D;
+        double centerZ = pos.getZ() + 0.5D;
+        double radiusSq = radius * radius;
+
+        List<ServerPlayer> team1InZone = new ArrayList<>();
+        List<ServerPlayer> team2InZone = new ArrayList<>();
+        for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
+            if (!player.isAlive() || player.isSpectator()) {
+                continue;
+            }
+            double dx = player.getX() - centerX;
+            double dz = player.getZ() - centerZ;
+            if (dx * dx + dz * dz > radiusSq) {
+                continue;
+            }
+            FlagTeam playerTeam = data.getTeam(player.getUUID());
+            if (playerTeam == FlagTeam.TEAM_1) {
+                team1InZone.add(player);
+            } else if (playerTeam == FlagTeam.TEAM_2) {
+                team2InZone.add(player);
+            }
+        }
+        boolean team1Present = !team1InZone.isEmpty();
+        boolean team2Present = !team2InZone.isEmpty();
+        boolean ownPresent = flagTeam == FlagTeam.TEAM_1 ? team1Present
+                : (flagTeam == FlagTeam.TEAM_2 && team2Present);
+
+        // No capture in progress yet: an unopposed enemy team in the zone starts one.
+        if (capturingTeam.isNeutral() && captureProgress <= 0.0D) {
+            FlagTeam enemy = FlagTeam.NEUTRAL;
+            if (flagTeam == FlagTeam.TEAM_1 && team2Present && !team1Present) {
+                enemy = FlagTeam.TEAM_2;
+            } else if (flagTeam == FlagTeam.TEAM_2 && team1Present && !team2Present) {
+                enemy = FlagTeam.TEAM_1;
+            } else if (flagTeam.isNeutral()) {
+                if (team1Present && !team2Present) {
+                    enemy = FlagTeam.TEAM_1;
+                } else if (team2Present && !team1Present) {
+                    enemy = FlagTeam.TEAM_2;
+                }
+            }
+            if (!enemy.isNeutral()) {
+                capturingTeam = enemy;
+                setChanged();
+                List<ServerPlayer> capturers = enemy == FlagTeam.TEAM_1 ? team1InZone : team2InZone;
+                notifyCaptureStarted(level, pos, enemy, capturers);
+            }
+        }
+
+        if (capturingTeam.isNeutral()) {
+            wasProgressing = false;
+            return;
+        }
+
+        List<ServerPlayer> capturers = capturingTeam == FlagTeam.TEAM_1 ? team1InZone : team2InZone;
+        boolean capturersPresent = !capturers.isEmpty();
+        boolean blockersPresent;
+        if (flagTeam.isNeutral()) {
+            blockersPresent = capturingTeam == FlagTeam.TEAM_1 ? team2Present : team1Present;
+        } else {
+            blockersPresent = ownPresent;
+        }
+
+        boolean progressing = capturersPresent && !blockersPresent;
+        boolean held = capturersPresent && blockersPresent;
+        double step = (1.0D / 20.0D) / captureSeconds;
+
+        if (progressing) {
+            captureProgress += step;
+        } else if (!capturersPresent) {
+            captureProgress -= step;
+        }
+        // held: an opposing player in the zone freezes the capture
+
+        if (captureProgress >= 1.0D) {
+            completeCapture(level, pos, state, capturers);
+            return;
+        }
+        if (captureProgress <= 0.0D) {
+            captureProgress = 0.0D;
+            if (!capturersPresent) {
+                capturingTeam = FlagTeam.NEUTRAL;
+            }
+        }
+        setChanged();
+
+        if (wasProgressing && held) {
+            for (ServerPlayer capturer : capturers) {
+                capturer.sendSystemMessage(Component.translatable("message.castleflag.capture_paused")
+                        .withStyle(ChatFormatting.YELLOW));
+            }
+        }
+        wasProgressing = progressing;
+
+        if (captureProgress > 0.0D && tickCounter % 20 == 0) {
+            sendCaptureActionBars(team1InZone, team2InZone, progressing, held);
+        }
+    }
+
+    // ------------------------------------------------------------------ feedback
+
+    private void notifyCaptureStarted(ServerLevel level, BlockPos pos, FlagTeam team, List<ServerPlayer> capturers) {
+        for (ServerPlayer capturer : capturers) {
+            capturer.sendSystemMessage(Component.translatable("message.castleflag.capture_started",
+                    pos.getX(), pos.getY(), pos.getZ()).withStyle(team.color()));
+        }
+        if (CastleFlagConfig.broadcastCaptureEvents()) {
+            broadcastExcept(level.getServer(), Component.translatable(
+                    "message.castleflag.capture_started_broadcast",
+                    team.displayName(), pos.getX(), pos.getY(), pos.getZ()), capturers);
+        }
+    }
+
+    private void completeCapture(ServerLevel level, BlockPos pos, BlockState state, List<ServerPlayer> capturers) {
+        FlagTeam newTeam = capturingTeam;
+        level.setBlock(pos, state.setValue(CastleFlagBlock.TEAM, newTeam), Block.UPDATE_ALL);
+
+        captureProgress = 0.0D;
+        capturingTeam = FlagTeam.NEUTRAL;
+        wasProgressing = false;
+        setChanged();
+
+        for (ServerPlayer capturer : capturers) {
+            capturer.sendSystemMessage(Component.translatable("message.castleflag.capture_complete",
+                    newTeam.displayName()).withStyle(newTeam.color()));
+        }
+        if (CastleFlagConfig.broadcastCaptureEvents()) {
+            broadcastExcept(level.getServer(), Component.translatable(
+                    "message.castleflag.capture_complete_broadcast",
+                    newTeam.displayName(), pos.getX(), pos.getY(), pos.getZ()), capturers);
+        }
+
+        level.playSound(null, pos, SoundEvents.PLAYER_LEVELUP, SoundSource.BLOCKS, 1.0F,
+                newTeam == FlagTeam.TEAM_1 ? 1.0F : 1.25F);
+        float r = newTeam == FlagTeam.TEAM_1 ? 1.0F : 0.25F;
+        float g = newTeam == FlagTeam.TEAM_1 ? 0.2F : 0.45F;
+        float b = newTeam == FlagTeam.TEAM_1 ? 0.2F : 1.0F;
+        level.sendParticles(new DustParticleOptions(new Vector3f(r, g, b), 1.5F),
+                pos.getX() + 0.5D, pos.getY() + 1.0D, pos.getZ() + 0.5D,
+                40, 1.2D, 0.8D, 1.2D, 0.0D);
+    }
+
+    private void sendCaptureActionBars(List<ServerPlayer> team1InZone, List<ServerPlayer> team2InZone,
+                                       boolean progressing, boolean held) {
+        String percent = Math.round(captureProgress * 100.0D) + "%";
+        Component message;
+        if (progressing) {
+            message = Component.translatable("message.castleflag.capture_progress",
+                    percent, capturingTeam.displayName()).withStyle(capturingTeam.color());
+        } else if (held) {
+            message = Component.translatable("message.castleflag.capture_held", percent)
+                    .withStyle(ChatFormatting.YELLOW);
+        } else {
+            message = Component.translatable("message.castleflag.capture_regressing", percent)
+                    .withStyle(ChatFormatting.GRAY);
+        }
+        for (ServerPlayer player : team1InZone) {
+            player.displayClientMessage(message, true);
+        }
+        for (ServerPlayer player : team2InZone) {
+            player.displayClientMessage(message, true);
+        }
+    }
+
+    private static void broadcastExcept(MinecraftServer server, Component message, List<ServerPlayer> excluded) {
+        for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+            if (!excluded.contains(online)) {
+                online.sendSystemMessage(message);
+            }
+        }
+    }
+}

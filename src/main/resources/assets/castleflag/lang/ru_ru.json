@@ -43,5 +43,23 @@
   "commands.castleflag.config.center": "Центр: X=%s, Z=%s",
   "commands.castleflag.config.your_distance": "Ваше расстояние от центра: %s м",
   "commands.castleflag.config.set_success": "Макс. расстояние установки флага теперь: %s. Применено сразу, перезапуск не нужен.",
-  "commands.castleflag.config.reset_success": "Командное ограничение сброшено. Теперь действует значение из конфига: %s"
+  "commands.castleflag.config.reset_success": "Командное ограничение сброшено. Теперь действует значение из конфига: %s",
+
+  "commands.castleflag.config.capture_radius.effective": "Радиус захвата: %s блоков",
+  "commands.castleflag.config.capture_radius.set_success": "Радиус захвата теперь: %s блоков. Применено сразу, перезапуск не нужен.",
+  "commands.castleflag.config.capture_radius.reset_success": "Командный радиус захвата сброшен. Теперь действует конфиг: %s блоков",
+
+  "commands.castleflag.config.capture_time.effective": "Время захвата: %s секунд",
+  "commands.castleflag.config.capture_time.set_success": "Время захвата теперь: %s секунд. Применено сразу, перезапуск не нужен.",
+  "commands.castleflag.config.capture_time.reset_success": "Командное время захвата сброшено. Теперь действует конфиг: %s секунд",
+
+  "message.castleflag.capture_started": "Ваша команда захватывает флаг в точке %s, %s, %s!",
+  "message.castleflag.capture_started_broadcast": "%s начала захват флага в точке %s, %s, %s!",
+  "message.castleflag.capture_paused": "Захват остановлен: в зоне игрок противоположной команды.",
+  "message.castleflag.capture_progress": "Захват: %s (%s)",
+  "message.castleflag.capture_held": "Захват удержан: %s — в зоне игрок противоположной команды.",
+  "message.castleflag.capture_regressing": "Захват откатывается: %s",
+  "message.castleflag.capture_complete": "Флаг захвачен: %s!",
+  "message.castleflag.capture_complete_broadcast": "Захват флага завершён: %s в точке %s, %s, %s!",
+  "message.castleflag.break_creative_only": "Замковый флаг можно сломать только в творческом режиме. Захватите его вместо этого!"
 }

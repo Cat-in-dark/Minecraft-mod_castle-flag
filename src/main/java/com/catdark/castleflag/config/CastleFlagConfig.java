@@ -36,6 +36,22 @@ public final class CastleFlagConfig {
             .comment("Broadcast a chat message to all online players when a player joins a team by placing a castle flag.")
             .define("broadcastTeamAssignment", true);
 
+    public static final ForgeConfigSpec.DoubleValue CAPTURE_RADIUS = BUILDER
+            .comment("Horizontal radius (in blocks) of a flag's capture zone, measured from the flag block center on the X/Z plane.",
+                    "An opposing team's player inside this zone captures the flag; see capture time below.",
+                    "Can also be changed at runtime with /castleflag config captureRadius <value>.")
+            .defineInRange("flagCapture.radius", 3.0D, 0.5D, 64.0D);
+
+    public static final ForgeConfigSpec.IntValue CAPTURE_TIME_SECONDS = BUILDER
+            .comment("Seconds an opposing player must stay inside the capture zone (without any flag-team player inside)",
+                    "to capture the flag. When the capturing player leaves, progress regresses at the same speed.",
+                    "Can also be changed at runtime with /castleflag config captureTime <seconds>.")
+            .defineInRange("flagCapture.timeSeconds", 60, 1, 3600);
+
+    public static final ForgeConfigSpec.BooleanValue BROADCAST_CAPTURE_EVENTS = BUILDER
+            .comment("Broadcast a chat message to all online players when a flag capture starts or completes.")
+            .define("broadcastCaptureEvents", true);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private CastleFlagConfig() {
@@ -59,5 +75,17 @@ public final class CastleFlagConfig {
 
     public static boolean broadcastTeamAssignment() {
         return BROADCAST_TEAM_ASSIGNMENT.get();
+    }
+
+    public static double captureRadius() {
+        return CAPTURE_RADIUS.get();
+    }
+
+    public static int captureTimeSeconds() {
+        return CAPTURE_TIME_SECONDS.get();
+    }
+
+    public static boolean broadcastCaptureEvents() {
+        return BROADCAST_CAPTURE_EVENTS.get();
     }
 }

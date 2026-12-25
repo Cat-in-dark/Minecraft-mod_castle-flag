@@ -1,14 +1,20 @@
 package com.catdark.castleflag.block;
 
+import com.catdark.castleflag.registry.ModBlockEntities;
 import com.catdark.castleflag.team.FlagTeam;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -30,7 +36,7 @@ import javax.annotation.Nullable;
  * ({@code CastleFlagBlockItem}) together with {@code TeamService} at placement time.
  * Flags placed by other means (e.g. {@code /setblock}) stay neutral.
  */
-public class CastleFlagBlock extends Block {
+public class CastleFlagBlock extends Block implements EntityBlock {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final EnumProperty<FlagTeam> TEAM = EnumProperty.create("team", FlagTeam.class);
 
@@ -82,5 +88,20 @@ public class CastleFlagBlock extends Block {
     @Override
     public BlockState mirror(BlockState state, Mirror mirror) {
         return state.rotate(mirror.getRotation(state.getValue(FACING)));
+    }
+
+    // ------------------------------------------------------------------ block entity (capture progress)
+
+    @Override
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new CastleFlagBlockEntity(pos, state);
+    }
+
+    @Override
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
+        if (level.isClientSide()) {
+            return null;
+        }
+        return createTickerHelper(type, ModBlockEntities.CASTLE_FLAG.get(), CastleFlagBlockEntity::serverTick);
     }
 }

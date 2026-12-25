@@ -60,6 +60,12 @@ public class TeamData extends SavedData {
      */
     private int distanceOverride = -1;
 
+    /** Runtime capture-radius override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config captureRadius}. */
+    private double captureRadiusOverride = -1.0D;
+
+    /** Runtime capture-time override in seconds, or {@code -1} when the config file value applies. Set via {@code /castleflag config captureTime}. */
+    private int captureTimeOverride = -1;
+
     public TeamData() {
     }
 
@@ -185,12 +191,38 @@ public class TeamData extends SavedData {
         setDirty();
     }
 
+    /** Runtime capture-radius override in blocks, or {@code -1} when the config file value applies. */
+    public double getCaptureRadiusOverride() {
+        return captureRadiusOverride;
+    }
+
+    public void setCaptureRadiusOverride(double override) {
+        this.captureRadiusOverride = override;
+        setDirty();
+    }
+
+    /** Runtime capture-time override in seconds, or {@code -1} when the config file value applies. */
+    public int getCaptureTimeOverride() {
+        return captureTimeOverride;
+    }
+
+    public void setCaptureTimeOverride(int override) {
+        this.captureTimeOverride = override;
+        setDirty();
+    }
+
     // ------------------------------------------------------------------ persistence
 
     public static TeamData load(CompoundTag tag) {
         TeamData data = new TeamData();
         if (tag.contains("distanceOverride")) {
             data.distanceOverride = tag.getInt("distanceOverride");
+        }
+        if (tag.contains("captureRadiusOverride")) {
+            data.captureRadiusOverride = tag.getDouble("captureRadiusOverride");
+        }
+        if (tag.contains("captureTimeOverride")) {
+            data.captureTimeOverride = tag.getInt("captureTimeOverride");
         }
         ListTag players = tag.getList("players", Tag.TAG_COMPOUND);
         for (Tag element : players) {
@@ -218,6 +250,8 @@ public class TeamData extends SavedData {
     public CompoundTag save(CompoundTag tag) {
         tag.putInt("version", FORMAT_VERSION);
         tag.putInt("distanceOverride", distanceOverride);
+        tag.putDouble("captureRadiusOverride", captureRadiusOverride);
+        tag.putInt("captureTimeOverride", captureTimeOverride);
         ListTag players = new ListTag();
         for (Map.Entry<UUID, PlayerRecord> entry : records.entrySet()) {
             CompoundTag playerTag = new CompoundTag();
