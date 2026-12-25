@@ -9,7 +9,7 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -36,7 +36,7 @@ import javax.annotation.Nullable;
  * ({@code CastleFlagBlockItem}) together with {@code TeamService} at placement time.
  * Flags placed by other means (e.g. {@code /setblock}) stay neutral.
  */
-public class CastleFlagBlock extends Block implements EntityBlock {
+public class CastleFlagBlock extends BaseEntityBlock {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final EnumProperty<FlagTeam> TEAM = EnumProperty.create("team", FlagTeam.class);
 
