@@ -11,6 +11,7 @@ import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
@@ -88,6 +89,13 @@ public class CastleFlagBlock extends BaseEntityBlock {
     @Override
     public BlockState mirror(BlockState state, Mirror mirror) {
         return state.rotate(mirror.getRotation(state.getValue(FACING)));
+    }
+
+    @Override
+    public RenderShape getRenderShape(BlockState state) {
+        // BaseEntityBlock defaults to INVISIBLE (rendered only via a BlockEntityRenderer);
+        // this flag has no BER class and is rendered from its block model instead.
+        return RenderShape.MODEL;
     }
 
     // ------------------------------------------------------------------ block entity (capture progress)
