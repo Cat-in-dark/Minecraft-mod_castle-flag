@@ -14,7 +14,7 @@ public final class CastleFlagConfig {
     public static final ForgeConfigSpec.IntValue MAX_FLAG_PLACEMENT_DISTANCE = BUILDER
             .comment("Maximum horizontal distance (in blocks) from the flag placement center",
                     "where a castle flag may be placed. Measured on the X/Z plane from the center below.",
-                    "Exception: founding a team's main (tier 1) flag is always allowed, however far away it is.",
+                    "The limit applies to every flag, founding tier 1 included; beyond it is the wild lands.",
                     "0 = unlimited. Can also be changed at runtime with:",
                     "/castleflag config maxDistance <value>  (command value wins over this file)",
                     "/castleflag config maxDistance reset    (fall back to this file)")

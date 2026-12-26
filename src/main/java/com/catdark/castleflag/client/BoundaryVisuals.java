@@ -32,10 +32,10 @@ import net.minecraftforge.fml.common.Mod;
  * <p>Three boundaries exist:
  * <ul>
  *   <li>The flag-placement limit around the configured centre (usually the world origin).
- *       Its wall is a tall, murky red cylinder; approaching it grows a red haze vignette on
- *       screen, and beyond it the haze stays, the wall surrounds the player and a
- *       "wild lands" caption is shown at the top of the screen. This part is always on -
- *       a player in the wild lands has no flag screen to toggle it from.</li>
+ *       Its wall is a tall, murky red shimmering cylinder (a dim force-field curtain at the
+ *       boundary itself, not a screen effect); beyond the limit the wall surrounds the
+ *       player and a "wild lands" caption is shown at the top of the screen. This part is
+ *       always on - a player in the wild lands has no flag screen to toggle it from.</li>
  *   <li>The capture zone of one flag: a green strip (a quarter block tall) at the flag's
  *       centre height, radius {@code captureRadius}.</li>
  *   <li>The flag territory ({@code flagArea}): a translucent white cylinder slice around
@@ -164,14 +164,19 @@ public final class BoundaryVisuals {
         }
     }
 
-    /** Tall murky-red cylinder at the placement limit; alpha fades towards the build limits. */
+    /**
+     * Tall murky-red cylinder at the placement limit; alpha fades towards the build limits.
+     * Moving brightness waves run up the wall and around its circumference, so it reads as a
+     * shimmering energy-field curtain at the boundary (dimmer than the world border).
+     */
     private static void drawPlacementWall(PoseStack poseStack, Vec3 cam, Level level,
                                           double centerX, double centerZ, double radius) {
         int segments = 128;
         double yBottom = level.getMinBuildHeight();
         double yTop = level.getMaxBuildHeight();
-        int bands = 6;
-        double maxAlpha = 0.13D;
+        int bands = 18;
+        double maxAlpha = 0.14D;
+        double time = System.currentTimeMillis() * 0.004D;
         BufferBuilder builder = Tesselator.getInstance().getBuilder();
         builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         for (int band = 0; band < bands; band++) {
@@ -181,10 +186,12 @@ public final class BoundaryVisuals {
             double fade = Math.min(1.0D, Math.min(t0, 1.0D - t1) * 3.0D + 0.25D);
             double y0 = yBottom + (yTop - yBottom) * t0;
             double y1 = yBottom + (yTop - yBottom) * t1;
+            double waveY = 0.75D + 0.25D * Math.sin(time - y0 * 0.45D); // waves travelling up-down
             for (int i = 0; i < segments; i++) {
                 double a0 = 2.0D * Math.PI * i / segments;
                 double a1 = 2.0D * Math.PI * (i + 1) / segments;
-                float alpha = (float) (maxAlpha * fade * (i % 2 == 0 ? 1.0D : 0.6D)); // subtle stripes
+                double waveAround = 0.85D + 0.15D * Math.sin(time * 1.7D - i * 0.6D);
+                float alpha = (float) (maxAlpha * fade * waveY * waveAround * (i % 2 == 0 ? 1.0D : 0.6D));
                 vertex(builder, poseStack, cam, centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
                         1.0F, 0.16F, 0.10F, alpha);
                 vertex(builder, poseStack, cam, centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
@@ -341,61 +348,18 @@ public final class BoundaryVisuals {
         double dist = horizontalDistance(mc.player.getX(), mc.player.getZ(),
                 ClientTerritoryCache.placementCenterX() + 0.5D,
                 ClientTerritoryCache.placementCenterZ() + 0.5D);
-        double ratio = dist / limit;
-        if (ratio < 0.82D) {
+        // No screen vignette: the murky red belongs to the boundary wall itself (see
+        // drawPlacementWall). The only HUD element is the caption beyond the limit.
+        if (dist <= limit) {
             return;
         }
-        double intensity = wildIntensity(dist, limit);
         GuiGraphics graphics = event.getGuiGraphics();
         int width = mc.getWindow().getGuiScaledWidth();
-        int height = mc.getWindow().getGuiScaledHeight();
-        drawWildHaze(graphics, width, height, intensity);
-        if (ratio >= 1.0D) {
-            Component text = Component.translatable("overlay.castleflag.wild_lands");
-            int textWidth = mc.font.width(text.getString());
-            int x = width / 2 - textWidth / 2;
-            graphics.fill(x - 8, 7, x + textWidth + 8, 21, 0x70000000);
-            graphics.drawCenteredString(mc.font, text, width / 2, 10, 0xFFFFB3A6);
-        }
-    }
-
-    /**
-     * 0 below 82% of the limit, growing smoothly to a strong haze at the boundary and
-     * saturating shortly beyond it - the "growing murky red spot" while approaching.
-     */
-    private static double wildIntensity(double dist, double limit) {
-        double ratio = dist / limit;
-        if (ratio < 0.82D) {
-            return 0.0D;
-        }
-        if (ratio < 1.0D) {
-            return (ratio - 0.82D) / 0.18D * 0.55D;
-        }
-        return Math.min(1.0D, 0.55D + (dist - limit) / 60.0D * 0.45D);
-    }
-
-    /** Overall faint red tint plus a stepped vignette fading in from the screen edges. */
-    private static void drawWildHaze(GuiGraphics graphics, int width, int height, double intensity) {
-        int tintAlpha = (int) (intensity * 34.0D);
-        if (tintAlpha > 0) {
-            graphics.fill(0, 0, width, height, (tintAlpha << 24) | 0xA01808);
-        }
-        int depth = 46;
-        int steps = 10;
-        int step = depth / steps;
-        for (int i = 0; i < steps; i++) {
-            double t = (double) i / steps;
-            int alpha = (int) (intensity * (1.0D - t) * (1.0D - t) * 85.0D);
-            if (alpha < 1) {
-                continue;
-            }
-            int color = (alpha << 24) | 0xB02010;
-            int inset = i * step;
-            graphics.fill(0, inset, width, inset + step, color);                 // top
-            graphics.fill(0, height - inset - step, width, height - inset, color); // bottom
-            graphics.fill(inset, 0, inset + step, height, color);                 // left
-            graphics.fill(width - inset - step, 0, width - inset, height, color); // right
-        }
+        Component text = Component.translatable("overlay.castleflag.wild_lands");
+        int textWidth = mc.font.width(text.getString());
+        int x = width / 2 - textWidth / 2;
+        graphics.fill(x - 8, 7, x + textWidth + 8, 21, 0x70000000);
+        graphics.drawCenteredString(mc.font, text, width / 2, 10, 0xFFFFB3A6);
     }
 
     private static double horizontalDistance(double x, double z, double centerX, double centerZ) {

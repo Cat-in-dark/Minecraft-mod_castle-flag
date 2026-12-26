@@ -93,9 +93,9 @@ public final class ModEvents {
             return;
         }
 
-        // Tier resolution first (non-neutral placements; mirrors CastleFlagBlockItem):
-        // a founding (tier 1) flag is exempt from the origin-distance limit, so the tier must
-        // be known before the distance check below. This handler only VALIDATES: registering
+        // Tier resolution first (non-neutral placements; mirrors CastleFlagBlockItem), then
+        // the full placement check below (distance limit for every tier, founding included).
+        // This handler only VALIDATES: registering
         // here made a second resolution of the same click see the just-registered flag as its
         // own parent at distance 0 ("too close") and undo a successful placement. Registration
         // happens solely in CastleFlagBlockItem after a successful place.
@@ -111,9 +111,6 @@ public final class ModEvents {
         }
 
         TeamService.BlockReason blocked = TeamService.checkPlacement(level, player, event.getPos(), data);
-        if (blocked == TeamService.BlockReason.TOO_FAR && tier != null && tier.tier() == 1) {
-            blocked = TeamService.BlockReason.NONE; // founding a team ignores the origin limit
-        }
         if (blocked != TeamService.BlockReason.NONE) {
             event.setCanceled(true);
             TeamService.sendBlockedMessage(player, blocked, event.getPos(), data);
