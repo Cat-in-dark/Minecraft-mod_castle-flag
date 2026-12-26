@@ -57,18 +57,25 @@ public final class ModEvents {
         if (!(event.getPlacedBlock().getBlock() instanceof CastleFlagBlock)) {
             return;
         }
+        // The upper half is placed by the block itself (setPlacedBy) as part of the same
+        // placement; never second-guess it here.
+        if (event.getPlacedBlock().getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.UPPER) {
+            return;
+        }
         if (!(player.level() instanceof ServerLevel level)) {
             return;
         }
         TeamData data = TeamService.getData(level);
 
-        // Tier resolution first (lower half, non-neutral placements; mirrors CastleFlagBlockItem):
+        // Tier resolution first (non-neutral placements; mirrors CastleFlagBlockItem):
         // a founding (tier 1) flag is exempt from the origin-distance limit, so the tier must
-        // be known before the distance check below. Registration is idempotent by flag key.
+        // be known before the distance check below. This handler only VALIDATES: registering
+        // here made a second resolution of the same click see the just-registered flag as its
+        // own parent at distance 0 ("too close") and undo a successful placement. Registration
+        // happens solely in CastleFlagBlockItem after a successful place.
         TeamService.TierPlacement tier = null;
         FlagTeam placedTeam = event.getPlacedBlock().getValue(CastleFlagBlock.TEAM);
-        if (event.getPlacedBlock().getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.LOWER
-                && !placedTeam.isNeutral()) {
+        if (!placedTeam.isNeutral()) {
             tier = TeamService.resolveTierPlacement(data, level, event.getPos(), placedTeam);
             if (!tier.allowed()) {
                 event.setCanceled(true);
@@ -85,9 +92,6 @@ public final class ModEvents {
             event.setCanceled(true);
             TeamService.sendBlockedMessage(player, blocked, event.getPos(), data);
             return;
-        }
-        if (tier != null) {
-            TeamService.registerPlacedFlag(level, event.getPos(), placedTeam, tier);
         }
     }
 

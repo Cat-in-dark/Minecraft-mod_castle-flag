@@ -399,11 +399,16 @@ public final class TeamService {
         double cx = pos.getX() + 0.5D;
         double cz = pos.getZ() + 0.5D;
 
+        // A placement may be resolved more than once for the same click (item + place-event
+        // safety net), and the first pass may already have registered this very flag.
+        // Never count the flag at the candidate position as its own parent/main flag.
+        String selfKey = flagKey(level, pos);
+
         TeamData.FlagRecord onlyParent = null;
         double onlyParentDistance = 0.0D;
         int candidates = 0;
         for (TeamData.FlagRecord flag : data.flags()) {
-            if (!flag.dimension().equals(dimension) || flag.tier() >= 3) {
+            if (!flag.dimension().equals(dimension) || flag.tier() >= 3 || flag.key().equals(selfKey)) {
                 continue;
             }
             double dist = horizontalDistance(cx, cz, flag.x() + 0.5D, flag.z() + 0.5D);
@@ -431,7 +436,8 @@ public final class TeamService {
         }
         // Outside every zone: only a brand-new main flag fits here.
         for (TeamData.FlagRecord flag : data.flags()) {
-            if (flag.dimension().equals(dimension) && flag.tier() == 1 && flag.ownerTeam() == flagTeam) {
+            if (flag.dimension().equals(dimension) && flag.tier() == 1 && flag.ownerTeam() == flagTeam
+                    && !flag.key().equals(selfKey)) {
                 return TierPlacement.blocked(TierBlockReason.TEAM_HAS_MAIN_FLAG);
             }
         }
