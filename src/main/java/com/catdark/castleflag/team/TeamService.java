@@ -419,8 +419,8 @@ public final class TeamService {
      *   <li>inside the zone of a max-tier ({@link #MAX_FLAG_TIER}) flag -&gt; blocked outright:
      *       max-tier zones are exclusive, nothing is placed inside them (this is what keeps
      *       "tier 4" flags from ever appearing);</li>
-     *   <li>otherwise the parent is the nearest flag below max tier within {@code maxChildRadius}
-     *       (ties go to the lower tier): enemy-owned, too close, or already having 2 real
+     *   <li>inside the zones of two or more flags below max tier -&gt; blocked (parent ambiguous);</li>
+     *   <li>the only parent in range is enemy-owned, too close, or already has 2 real
      *       children -&gt; blocked, else the new flag becomes its child at the next tier;</li>
      *   <li>outside every zone -&gt; a new tier 1 main flag, unless the team already has one.</li>
      * </ul>
@@ -441,8 +441,9 @@ public final class TeamService {
         // Never count the flag at the candidate position as its own parent/main flag.
         String selfKey = flagKey(level, pos);
 
-        TeamData.FlagRecord nearestParent = null;
-        double nearestDistance = 0.0D;
+        TeamData.FlagRecord onlyParent = null;
+        double onlyParentDistance = 0.0D;
+        int candidates = 0;
         boolean insideMaxTierZone = false;
         for (TeamData.FlagRecord flag : data.flags()) {
             if (!flag.dimension().equals(dimension) || flag.key().equals(selfKey)) {
@@ -458,27 +459,29 @@ public final class TeamService {
                 insideMaxTierZone = true;
                 continue;
             }
-            if (nearestParent == null || dist < nearestDistance
-                    || (dist == nearestDistance && flag.tier() < nearestParent.tier())) {
-                nearestParent = flag;
-                nearestDistance = dist;
-            }
+            candidates++;
+            onlyParent = flag;
+            onlyParentDistance = dist;
         }
 
         if (insideMaxTierZone) {
             return TierPlacement.blocked(TierBlockReason.MAX_TIER_ZONE);
         }
-        if (nearestParent != null) {
-            if (nearestParent.team() != flagTeam) {
+        if (candidates >= 2) {
+            // Inside the zones of several flags at once: the parent would be ambiguous.
+            return TierPlacement.blocked(TierBlockReason.INTERSECTING_ZONES);
+        }
+        if (candidates == 1) {
+            if (onlyParent.team() != flagTeam) {
                 return TierPlacement.blocked(TierBlockReason.ENEMY_PARENT_ZONE);
             }
-            if (nearestDistance < minRadius) {
+            if (onlyParentDistance < minRadius) {
                 return TierPlacement.blocked(TierBlockReason.TOO_CLOSE_TO_PARENT);
             }
-            if (childCount(data, nearestParent.key()) >= 2) {
+            if (childCount(data, onlyParent.key()) >= 2) {
                 return TierPlacement.blocked(TierBlockReason.PARENT_FULL);
             }
-            return new TierPlacement(nearestParent.tier() + 1, nearestParent.key(), TierBlockReason.NONE);
+            return new TierPlacement(onlyParent.tier() + 1, onlyParent.key(), TierBlockReason.NONE);
         }
         // Outside every zone: only a brand-new main flag fits here.
         for (TeamData.FlagRecord flag : data.flags()) {
