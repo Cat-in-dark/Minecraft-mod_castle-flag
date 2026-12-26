@@ -74,9 +74,21 @@ public class TeamData extends SavedData {
          * irrevocably the conqueror's and the founding team can never recapture it.
          */
         private boolean sealed;
+        /**
+         * Relocation home: the territory (dimension + center + radius) this flag was first
+         * picked up from by a transfer. A transferred flag may only be placed again inside
+         * this circle, and the home never moves afterwards - so a flag cannot creep across
+         * the map by repeated 150-block hops. {@code null} dimension means "no home yet".
+         */
+        @Nullable
+        private final String homeDimension;
+        private final int homeX;
+        private final int homeZ;
+        private final double homeRadius;
 
         FlagRecord(String dimension, int x, int y, int z, int tier, FlagTeam team, FlagTeam ownerTeam,
-                   @Nullable String parentKey, boolean sealed) {
+                   @Nullable String parentKey, boolean sealed,
+                   @Nullable String homeDimension, int homeX, int homeZ, double homeRadius) {
             this.dimension = dimension;
             this.x = x;
             this.y = y;
@@ -86,6 +98,10 @@ public class TeamData extends SavedData {
             this.ownerTeam = ownerTeam;
             this.parentKey = parentKey;
             this.sealed = sealed;
+            this.homeDimension = homeDimension;
+            this.homeX = homeX;
+            this.homeZ = homeZ;
+            this.homeRadius = homeRadius;
         }
 
         public String dimension() {
@@ -126,6 +142,35 @@ public class TeamData extends SavedData {
             return sealed;
         }
 
+        /** Dimension of the relocation home territory, or {@code null} if the flag was never transferred. */
+        @Nullable
+        public String homeDimension() {
+            return homeDimension;
+        }
+
+        public int homeX() {
+            return homeX;
+        }
+
+        public int homeZ() {
+            return homeZ;
+        }
+
+        public double homeRadius() {
+            return homeRadius;
+        }
+
+        /** Whether this flag has a relocation home (see field doc). */
+        public boolean hasHome() {
+            return homeDimension != null;
+        }
+
+        /** Copy of this record under a different parent (used when the parent flag relocates). */
+        FlagRecord withParentKey(@Nullable String newParentKey) {
+            return new FlagRecord(dimension, x, y, z, tier, team, ownerTeam, newParentKey, sealed,
+                    homeDimension, homeX, homeZ, homeRadius);
+        }
+
         /** Unique flag key: dimension + lower-half position. */
         public String key() {
             return dimension + "|" + x + "|" + y + "|" + z;
@@ -150,6 +195,9 @@ public class TeamData extends SavedData {
 
     /** Runtime capture-time override in seconds, or {@code -1} when the config file value applies. Set via {@code /castleflag config captureTime}. */
     private int captureTimeOverride = -1;
+
+    /** Runtime flag-transfer-time override in seconds, or {@code -1} when the config file value applies. Set via {@code /castleflag config transferTime}. */
+    private int transferTimeOverride = -1;
 
     /** Runtime flag-area radius override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config flagAreaRadius}. */
     private double flagAreaRadiusOverride = -1.0D;
@@ -263,6 +311,21 @@ public class TeamData extends SavedData {
         if (flag != null && !flag.sealed) {
             flag.sealed = true;
             setDirty();
+        }
+    }
+
+    /**
+     * Re-points every direct child from one parent key to another. Used when a flag is
+     * relocated: its registry key changes with its position, but its children must keep
+     * hanging under it in the tier tree.
+     */
+    public void reparentChildren(String oldParentKey, String newParentKey) {
+        for (int i = 0; i < flags.size(); i++) {
+            FlagRecord flag = flags.get(i);
+            if (oldParentKey.equals(flag.parentKey)) {
+                flags.set(i, flag.withParentKey(newParentKey));
+                setDirty();
+            }
         }
     }
 
@@ -390,6 +453,16 @@ public class TeamData extends SavedData {
         setDirty();
     }
 
+    /** Runtime transfer-time override in seconds, or {@code -1} when the config file value applies. */
+    public int getTransferTimeOverride() {
+        return transferTimeOverride;
+    }
+
+    public void setTransferTimeOverride(int override) {
+        this.transferTimeOverride = override;
+        setDirty();
+    }
+
     /** Runtime flag-area radius override in blocks, or {@code -1} when the config file value applies. */
     public double getFlagAreaRadiusOverride() {
         return flagAreaRadiusOverride;
@@ -431,6 +504,9 @@ public class TeamData extends SavedData {
         if (tag.contains("captureTimeOverride")) {
             data.captureTimeOverride = tag.getInt("captureTimeOverride");
         }
+        if (tag.contains("transferTimeOverride")) {
+            data.transferTimeOverride = tag.getInt("transferTimeOverride");
+        }
         if (tag.contains("flagAreaRadiusOverride")) {
             data.flagAreaRadiusOverride = tag.getDouble("flagAreaRadiusOverride");
         }
@@ -457,7 +533,11 @@ public class TeamData extends SavedData {
                         FlagTeam.bySerializedName(flagTag.getString("team")),
                         FlagTeam.bySerializedName(flagTag.getString("ownerTeam")),
                         emptyToNull(flagTag.getString("parent")),
-                        flagTag.getBoolean("sealed")));
+                        flagTag.getBoolean("sealed"),
+                        emptyToNull(flagTag.getString("homeDim")),
+                        flagTag.getInt("homeX"),
+                        flagTag.getInt("homeZ"),
+                        flagTag.getDouble("homeRadius")));
             }
         }
         ListTag players = tag.getList("players", Tag.TAG_COMPOUND);
@@ -491,6 +571,7 @@ public class TeamData extends SavedData {
         tag.putDouble("captureRadiusOverride", captureRadiusOverride);
         tag.putDouble("captureVerticalRadiusOverride", captureVerticalRadiusOverride);
         tag.putInt("captureTimeOverride", captureTimeOverride);
+        tag.putInt("transferTimeOverride", transferTimeOverride);
         tag.putDouble("flagAreaRadiusOverride", flagAreaRadiusOverride);
         tag.putDouble("flagAreaSlowdownOverride", flagAreaSlowdownOverride);
         tag.putDouble("tierMinRadiusOverride", tierMinRadiusOverride);
@@ -507,6 +588,10 @@ public class TeamData extends SavedData {
             flagTag.putString("ownerTeam", flag.ownerTeam.getSerializedName());
             flagTag.putString("parent", flag.parentKey == null ? "" : flag.parentKey);
             flagTag.putBoolean("sealed", flag.sealed);
+            flagTag.putString("homeDim", flag.homeDimension == null ? "" : flag.homeDimension);
+            flagTag.putInt("homeX", flag.homeX);
+            flagTag.putInt("homeZ", flag.homeZ);
+            flagTag.putDouble("homeRadius", flag.homeRadius);
             flagTags.add(flagTag);
         }
         tag.put("flags", flagTags);

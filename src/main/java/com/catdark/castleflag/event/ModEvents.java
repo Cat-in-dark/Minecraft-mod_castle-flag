@@ -2,6 +2,7 @@ package com.catdark.castleflag.event;
 
 import com.catdark.castleflag.CastleFlagMod;
 import com.catdark.castleflag.block.CastleFlagBlock;
+import com.catdark.castleflag.block.CastleFlagBlockEntity;
 import com.catdark.castleflag.network.ClientTerritoryCache;
 import com.catdark.castleflag.network.FlagInfoPacket;
 import com.catdark.castleflag.network.ModNetwork;
@@ -24,6 +25,7 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ExplodeEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -82,6 +84,11 @@ public final class ModEvents {
         // The upper half is placed by the block itself (setPlacedBy) as part of the same
         // placement; never second-guess it here.
         if (event.getPlacedBlock().getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.UPPER) {
+            return;
+        }
+        // Relocated flag: the item already validated team + home circle and marked this
+        // placement; the normal tier/distance resolution must not second-guess it.
+        if (TeamService.consumeTransferredPlacement(TeamService.flagKey(level, event.getPos()))) {
             return;
         }
 
@@ -145,8 +152,13 @@ public final class ModEvents {
         FlagTeam ownerTeam = record != null ? record.ownerTeam() : currentTeam;
         int tier = record != null ? record.tier() : 0;
         boolean sealed = record != null && record.sealed();
+        int transferSecondsLeft = -1;
+        if (level.getBlockEntity(lowerPos) instanceof CastleFlagBlockEntity flagBe && flagBe.isTransferring()) {
+            transferSecondsLeft = (flagBe.transferTicksLeft() + 19) / 20;
+        }
         event.setCanceled(true);
-        ModNetwork.sendFlagInfo(player, new FlagInfoPacket(tier, currentTeam, ownerTeam, sealed));
+        ModNetwork.sendFlagInfo(player, new FlagInfoPacket(tier, currentTeam, ownerTeam, sealed,
+                level.dimension().location(), lowerPos, transferSecondsLeft));
     }
 
     @SubscribeEvent
@@ -173,6 +185,25 @@ public final class ModEvents {
         if (TeamService.effectiveFlagAreaBlockBreakSlowdown(data) >= 1.0D
                 && TeamService.isInEnemyFlagTerritory(player, data,
                         event.getPos().getX() + 0.5D, event.getPos().getZ() + 0.5D)) {
+            event.setCanceled(true);
+        }
+    }
+
+    /**
+     * Flags are indestructible outside Creative - explosions included: TNT, creepers and
+     * wither skulls simply never remove a flag block (both halves stay). Creative breaking
+     * is untouched (handled in onBlockBreak above).
+     */
+    @SubscribeEvent
+    public static void onExplode(ExplodeEvent event) {
+        event.getAffectedBlocks().removeIf(pos ->
+                event.getLevel().getBlockState(pos).getBlock() instanceof CastleFlagBlock);
+    }
+
+    /** Fire never spreads onto (or through) a flag block. */
+    @SubscribeEvent
+    public static void onFlameExpand(BlockEvent.FlameExpandEvent event) {
+        if (event.getLevel().getBlockState(event.getPos()).getBlock() instanceof CastleFlagBlock) {
             event.setCanceled(true);
         }
     }

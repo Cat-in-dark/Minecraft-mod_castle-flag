@@ -62,6 +62,9 @@
   "commands.castleflag.config.capture_time.effective": "Время захвата: %s секунд",
   "commands.castleflag.config.capture_time.set_success": "Время захвата теперь: %s секунд. Применено сразу, перезапуск не нужен.",
   "commands.castleflag.config.capture_time.reset_success": "Командное время захвата сброшено. Теперь действует конфиг: %s секунд",
+  "commands.castleflag.config.transfer_time.effective": "Время переноса флага: %s секунд",
+  "commands.castleflag.config.transfer_time.set_success": "Время переноса флага теперь: %s секунд. Применено сразу, перезапуск не нужен.",
+  "commands.castleflag.config.transfer_time.reset_success": "Командное время переноса сброшено. Теперь действует конфиг: %s секунд",
 
   "message.castleflag.capture_started": "Ваша команда захватывает флаг в точке %s, %s, %s!",
   "message.castleflag.capture_started_broadcast": "%s начала захват флага в точке %s, %s, %s!",
@@ -79,6 +82,8 @@
   "screen.castleflag.flag_info.team": "Текущая команда: %s",
   "screen.castleflag.flag_info.owner": "Основатель: %s",
   "screen.castleflag.flag_info.sealed": "Королевство пало - перезахват невозможен",
+  "screen.castleflag.flag_info.transfer": "Перенести флаг",
+  "screen.castleflag.flag_info.transfer_in_progress": "Перенос... %s",
   "message.castleflag.tier_intersecting_zones": "Здесь пересекаются зоны нескольких флагов, поэтому родительский флаг неясен. Выберите место внутри зоны только одного флага.",
   "message.castleflag.tier_too_close": "Слишком близко к родительскому флагу: дочерний флаг должен стоять не ближе чем в %s блоках от него.",
   "message.castleflag.tier_parent_full": "У этого флага уже максимальное число дочерних флагов (2).",
@@ -96,5 +101,10 @@
   "commands.castleflag.config.flag_area_slowdown.reset_success": "Командное замедление сброшено. Теперь действует конфиг: %s",
 
   "message.castleflag.storage_interact_blocked": "Нельзя открывать хранилища на территории чужой команды.",
-  "message.castleflag.territory_no_build": "Нельзя строить на территории чужой команды."
+  "message.castleflag.territory_no_build": "Нельзя строить на территории чужой команды.",
+  "message.castleflag.transfer_started": "Перенос флага начался (%s). Не покидайте территорию!",
+  "message.castleflag.transfer_cancelled": "Перенос флага прерван.",
+  "message.castleflag.transfer_received": "Флаг перенесён в ваш инвентарь. Поставьте его в пределах прежней территории.",
+  "message.castleflag.transfer_wrong_team": "Этот флаг может поставить только его команда.",
+  "message.castleflag.transfer_outside_area": "Этот флаг можно поставить только в пределах его прежней территории."
 }

@@ -88,6 +88,15 @@ public final class CastleFlagConfig {
                     "Can also be changed at runtime with /castleflag config flagAreaSlowdown <value>.")
             .defineInRange("flagArea.blockBreakSlowdown", 1.0D, 0.0D, 1.0D);
 
+    public static final ForgeConfigSpec.IntValue TRANSFER_TIME_SECONDS = BUILDER
+            .comment("Seconds a flag relocation (transfer from the flag info screen) takes.",
+                    "While the timer runs, at least one player of the flag's team must stay inside the flag's",
+                    "territory (flagArea radius); otherwise the relocation is interrupted. On completion the flag",
+                    "goes into the nearest such player's inventory and may only be placed again within the",
+                    "territory it came from (its previous flagArea, which never moves). 0 = instant relocation.",
+                    "Can also be changed at runtime with /castleflag config transferTime <seconds>.")
+            .defineInRange("flagTransfer.timeSeconds", 300, 0, 3600);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private CastleFlagConfig() {
@@ -143,5 +152,9 @@ public final class CastleFlagConfig {
 
     public static double flagAreaBlockBreakSlowdown() {
         return FLAG_AREA_BLOCK_BREAK_SLOWDOWN.get();
+    }
+
+    public static int transferTimeSeconds() {
+        return TRANSFER_TIME_SECONDS.get();
     }
 }

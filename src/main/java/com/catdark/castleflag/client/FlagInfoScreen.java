@@ -1,39 +1,51 @@
 package com.catdark.castleflag.client;
 
+import com.catdark.castleflag.network.ModNetwork;
+import com.catdark.castleflag.network.TransferRequestPacket;
 import com.catdark.castleflag.team.FlagTeam;
+import com.catdark.castleflag.team.TeamService;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Read-only info screen for one castle flag, opened by right-clicking a flag that is
- * currently held by the player's own team (the server checks the team and sends
- * {@code FlagInfoPacket}). Shows the flag's tier, its current team, its founding team
- * (when it changed hands) and whether it was sealed by its kingdom's fall.
- * Purely informational for now; ESC or the Done button closes it.
+ * Info screen for one castle flag, opened by right-clicking a flag currently held by the
+ * player's own team (the server checks the team and sends {@code FlagInfoPacket}). Shows
+ * the flag's tier, current team, founding team (when it changed hands) and whether it was
+ * sealed by its kingdom's fall, plus the Relocate button that starts the transfer timer
+ * ({@code TransferRequestPacket}). Informational only: the game does not pause.
  */
 public class FlagInfoScreen extends Screen {
     private static final int PANEL_WIDTH = 240;
-    private static final int PANEL_HEIGHT = 110;
+    private static final int PANEL_HEIGHT = 134;
     private static final int PANEL_COLOR = 0xC0101010;
 
     private final int tier;
     private final FlagTeam currentTeam;
     private final FlagTeam ownerTeam;
     private final boolean sealed;
+    private final ResourceLocation dimension;
+    private final BlockPos pos;
+    private final int transferSecondsLeft;
 
-    public FlagInfoScreen(int tier, FlagTeam currentTeam, FlagTeam ownerTeam, boolean sealed) {
+    public FlagInfoScreen(int tier, FlagTeam currentTeam, FlagTeam ownerTeam, boolean sealed,
+                          ResourceLocation dimension, BlockPos pos, int transferSecondsLeft) {
         super(Component.translatable("screen.castleflag.flag_info.title"));
         this.tier = tier;
         this.currentTeam = currentTeam;
         this.ownerTeam = ownerTeam;
         this.sealed = sealed;
+        this.dimension = dimension;
+        this.pos = pos;
+        this.transferSecondsLeft = transferSecondsLeft;
     }
 
     /** Informational only: the world keeps running while the screen is open (no singleplayer pause). */
@@ -43,14 +55,30 @@ public class FlagInfoScreen extends Screen {
     }
 
     /** Entry point used by the network handler (client main thread). */
-    public static void open(int tier, FlagTeam currentTeam, FlagTeam ownerTeam, boolean sealed) {
-        Minecraft.getInstance().setScreen(new FlagInfoScreen(tier, currentTeam, ownerTeam, sealed));
+    public static void open(int tier, FlagTeam currentTeam, FlagTeam ownerTeam, boolean sealed,
+                            ResourceLocation dimension, BlockPos pos, int transferSecondsLeft) {
+        Minecraft.getInstance().setScreen(new FlagInfoScreen(
+                tier, currentTeam, ownerTeam, sealed, dimension, pos, transferSecondsLeft));
     }
 
     @Override
     protected void init() {
         int centerX = this.width / 2;
         int panelY = this.height / 2 - PANEL_HEIGHT / 2;
+
+        boolean transferring = this.transferSecondsLeft >= 0;
+        Component transferLabel = transferring
+                ? Component.translatable("screen.castleflag.flag_info.transfer_in_progress",
+                        TeamService.formatTransferTime(this.transferSecondsLeft))
+                : Component.translatable("screen.castleflag.flag_info.transfer");
+        addRenderableWidget(Button.builder(transferLabel, button -> {
+                    ModNetwork.requestTransfer(new TransferRequestPacket(this.dimension, this.pos));
+                    this.onClose();
+                })
+                .bounds(centerX - 100, panelY + PANEL_HEIGHT - 48, 200, 20)
+                .active(!transferring)
+                .build());
+
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), button -> this.onClose())
                 .bounds(centerX - 100, panelY + PANEL_HEIGHT - 24, 200, 20)
                 .build());

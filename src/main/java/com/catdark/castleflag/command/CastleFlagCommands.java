@@ -111,6 +111,15 @@ public final class CastleFlagCommands {
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> setCaptureTime(context.getSource(),
                                                 IntegerArgumentType.getInteger(context, "seconds")))))
+                        .then(Commands.literal("transferTime")
+                                .executes(context -> showTransferTime(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetTransferTime(context.getSource())))
+                                .then(Commands.argument("seconds", IntegerArgumentType.integer(0, 3600))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setTransferTime(context.getSource(),
+                                                IntegerArgumentType.getInteger(context, "seconds")))))
                         .then(Commands.literal("captureHeight")
                                 .executes(context -> showCaptureHeight(context.getSource()))
                                 .then(Commands.literal("reset")
@@ -394,6 +403,8 @@ public final class CastleFlagCommands {
                 TeamService.describeCaptureRadius(TeamService.effectiveCaptureVerticalRadius(data))), true);
         send(source, Component.translatable("commands.castleflag.config.capture_time.effective",
                 Component.literal(Integer.toString(TeamService.effectiveCaptureTimeSeconds(data)))), true);
+        send(source, Component.translatable("commands.castleflag.config.transfer_time.effective",
+                Component.literal(Integer.toString(TeamService.effectiveTransferTimeSeconds(data)))), true);
         send(source, Component.translatable("commands.castleflag.config.tier_min_radius.effective",
                 TeamService.describeDouble(TeamService.effectiveTierMinRadius(data))), true);
         send(source, Component.translatable("commands.castleflag.config.tier_max_radius.effective",
@@ -554,6 +565,36 @@ public final class CastleFlagCommands {
         data.setCaptureTimeOverride(-1);
         send(source, Component.translatable("commands.castleflag.config.capture_time.reset_success",
                 Component.literal(Integer.toString(CastleFlagConfig.captureTimeSeconds()))), true);
+        return 1;
+    }
+
+    private static int showTransferTime(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        int override = data.getTransferTimeOverride();
+        send(source, Component.translatable("commands.castleflag.config.transfer_time.effective",
+                Component.literal(Integer.toString(TeamService.effectiveTransferTimeSeconds(data)))), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                Component.literal(Integer.toString(CastleFlagConfig.transferTimeSeconds()))), true);
+        return 1;
+    }
+
+    private static int setTransferTime(CommandSourceStack source, int seconds) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setTransferTimeOverride(seconds);
+        send(source, Component.translatable("commands.castleflag.config.transfer_time.set_success",
+                Component.literal(Integer.toString(seconds))), true);
+        return 1;
+    }
+
+    private static int resetTransferTime(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setTransferTimeOverride(-1);
+        send(source, Component.translatable("commands.castleflag.config.transfer_time.reset_success",
+                Component.literal(Integer.toString(CastleFlagConfig.transferTimeSeconds()))), true);
         return 1;
     }
 

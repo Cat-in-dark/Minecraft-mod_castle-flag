@@ -18,6 +18,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -47,6 +48,9 @@ import java.util.List;
 public class CastleFlagBlockEntity extends BlockEntity {
     private double captureProgress = 0.0D;
     private FlagTeam capturingTeam = FlagTeam.NEUTRAL;
+    /** Ticks until the relocation completes, or {@code -1} when no transfer is running. */
+    private int transferTicksLeft = -1;
+    private FlagTeam transferTeam = FlagTeam.NEUTRAL;
     private int tickCounter = 0;
     /** Transient (not saved): whether the previous tick was progressing, to announce pauses only once. */
     private boolean wasProgressing = false;
@@ -103,6 +107,16 @@ public class CastleFlagBlockEntity extends BlockEntity {
         return capturingTeam;
     }
 
+    /** Whether a relocation timer is currently running for this flag. */
+    public boolean isTransferring() {
+        return transferTicksLeft >= 0;
+    }
+
+    /** Ticks left until the relocation completes, or {@code -1} when no transfer is running. */
+    public int transferTicksLeft() {
+        return transferTicksLeft;
+    }
+
     // ------------------------------------------------------------------ persistence
 
     @Override
@@ -110,6 +124,8 @@ public class CastleFlagBlockEntity extends BlockEntity {
         super.saveAdditional(tag);
         tag.putDouble("captureProgress", captureProgress);
         tag.putString("capturingTeam", capturingTeam.getSerializedName());
+        tag.putInt("transferTicksLeft", transferTicksLeft);
+        tag.putString("transferTeam", transferTeam.getSerializedName());
     }
 
     @Override
@@ -117,6 +133,9 @@ public class CastleFlagBlockEntity extends BlockEntity {
         super.load(tag);
         captureProgress = Math.max(0.0D, Math.min(1.0D, tag.getDouble("captureProgress")));
         capturingTeam = FlagTeam.bySerializedName(tag.getString("capturingTeam"));
+        // Absent in saves from before relocation existed: getInt would read 0 ("due now").
+        transferTicksLeft = tag.contains("transferTicksLeft") ? tag.getInt("transferTicksLeft") : -1;
+        transferTeam = FlagTeam.bySerializedName(tag.getString("transferTeam"));
     }
 
     // ------------------------------------------------------------------ ticking
@@ -184,6 +203,12 @@ public class CastleFlagBlockEntity extends BlockEntity {
                 level.setBlock(above, aboveState.setValue(CastleFlagBlock.TEAM, holder), Block.UPDATE_ALL);
             }
             ModNetwork.requestSync(); // the territory anchor team follows the block state
+            return;
+        }
+
+        // Relocation countdown runs alongside capture; completion removes this flag block,
+        // so stop ticking capture for this tick.
+        if (tickTransfer(level, pos, data, flagRecord)) {
             return;
         }
 
@@ -316,6 +341,127 @@ public class CastleFlagBlockEntity extends BlockEntity {
                     "message.castleflag.capture_started_broadcast",
                     team.displayName(), pos.getX(), pos.getY(), pos.getZ()), capturers);
         }
+    }
+
+    // ------------------------------------------------------------------ transfer (relocation)
+
+    /**
+     * Starts the relocation timer for this flag on behalf of {@code team} (its current holder;
+     * callers validate that). Progress is interrupted when the record vanishes or changes
+     * holder, or when no player of the team stays inside this flag's territory (flagArea).
+     * On completion the flag goes into the nearest such player's inventory - see tickTransfer.
+     */
+    public void startTransfer(ServerLevel level, TeamData data, FlagTeam team) {
+        if (isTransferring()) {
+            return;
+        }
+        transferTeam = team;
+        transferTicksLeft = TeamService.effectiveTransferTimeSeconds(data) * 20;
+        setChanged();
+        Component message = Component.translatable("message.castleflag.transfer_started",
+                TeamService.formatTransferTime((transferTicksLeft + 19) / 20));
+        for (ServerPlayer player : teamPlayersInTerritory(level, this.getBlockPos(), data, team)) {
+            player.sendSystemMessage(message);
+        }
+    }
+
+    /**
+     * Advances the relocation timer by one tick. Returns true when the transfer completed
+     * and the flag block was removed (callers must stop ticking this block entity).
+     */
+    private boolean tickTransfer(ServerLevel level, BlockPos pos, TeamData data, @Nullable TeamData.FlagRecord record) {
+        if (!isTransferring()) {
+            return false;
+        }
+        ServerPlayer nearest = nearestTeamPlayerInTerritory(level, pos, data, transferTeam);
+        if (record == null || record.team() != transferTeam || nearest == null) {
+            cancelTransfer(level, data);
+            return false;
+        }
+        if (transferTicksLeft > 0) {
+            transferTicksLeft--;
+            setChanged();
+            return false;
+        }
+        completeTransfer(level, pos, data, record, nearest);
+        return true;
+    }
+
+    private void cancelTransfer(ServerLevel level, TeamData data) {
+        FlagTeam team = transferTeam;
+        transferTicksLeft = -1;
+        transferTeam = FlagTeam.NEUTRAL;
+        setChanged();
+        if (!team.isNeutral()) {
+            Component message = Component.translatable("message.castleflag.transfer_cancelled");
+            for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
+                if (data.getTeam(player.getUUID()) == team) {
+                    player.sendSystemMessage(message);
+                }
+            }
+        }
+    }
+
+    private void completeTransfer(ServerLevel level, BlockPos pos, TeamData data,
+                                  TeamData.FlagRecord record, ServerPlayer receiver) {
+        transferTicksLeft = -1;
+        transferTeam = FlagTeam.NEUTRAL;
+        // Snapshot the flag's identity into the item first; the registry record goes with
+        // the block-entity removal below, the item tag carries everything for re-placement.
+        ItemStack stack = TeamService.buildTransferredFlagStack(data, record);
+        level.destroyBlock(pos, false);
+        BlockPos above = pos.above();
+        BlockState aboveState = level.getBlockState(above);
+        if (aboveState.getBlock() instanceof CastleFlagBlock
+                && aboveState.getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.UPPER) {
+            level.destroyBlock(above, false);
+        }
+        if (!receiver.getInventory().add(stack)) {
+            receiver.drop(stack, false);
+        }
+        receiver.sendSystemMessage(Component.translatable("message.castleflag.transfer_received")
+                .withStyle(ChatFormatting.GREEN));
+        ModNetwork.requestSync(); // territory anchor removed with the block
+    }
+
+    /** Online players of {@code team} inside this flag's territory (horizontal flagArea radius). */
+    private static List<ServerPlayer> teamPlayersInTerritory(ServerLevel level, BlockPos pos, TeamData data, FlagTeam team) {
+        double radius = TeamService.effectiveFlagAreaRadius(data);
+        double radiusSq = radius * radius;
+        double centerX = pos.getX() + 0.5D;
+        double centerZ = pos.getZ() + 0.5D;
+        List<ServerPlayer> result = new ArrayList<>();
+        for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
+            if (!player.isAlive() || player.isSpectator() || player.level() != level) {
+                continue;
+            }
+            if (data.getTeam(player.getUUID()) != team) {
+                continue;
+            }
+            double distSq = sq(player.getX() - centerX) + sq(player.getZ() - centerZ);
+            if (distSq <= radiusSq) {
+                result.add(player);
+            }
+        }
+        return result;
+    }
+
+    private static @Nullable ServerPlayer nearestTeamPlayerInTerritory(ServerLevel level, BlockPos pos,
+                                                                        TeamData data, FlagTeam team) {
+        ServerPlayer best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (ServerPlayer player : teamPlayersInTerritory(level, pos, data, team)) {
+            double distSq = sq(player.getX() - (pos.getX() + 0.5D)) + sq(player.getZ() - (pos.getZ() + 0.5D));
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                best = player;
+            }
+        }
+        return best;
+    }
+
+    private static double sq(double value) {
+        return value * value;
     }
 
     private void completeCapture(ServerLevel level, BlockPos pos, BlockState state, List<ServerPlayer> capturers) {

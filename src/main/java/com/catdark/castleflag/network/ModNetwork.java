@@ -52,11 +52,19 @@ public final class ModNetwork {
         CHANNEL.registerMessage(1, FlagInfoPacket.class,
                 FlagInfoPacket::encode, FlagInfoPacket::decode, FlagInfoPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(2, TransferRequestPacket.class,
+                TransferRequestPacket::encode, TransferRequestPacket::decode, TransferRequestPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
     /** Sends one player the data for their flag info screen (right-click on an own-team flag). */
     public static void sendFlagInfo(ServerPlayer player, FlagInfoPacket packet) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+
+    /** Sends a relocation request from the flag info screen's Relocate button to the server. */
+    public static void requestTransfer(TransferRequestPacket packet) {
+        CHANNEL.sendToServer(packet);
     }
 
     /**

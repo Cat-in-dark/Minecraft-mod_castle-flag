@@ -62,6 +62,9 @@
   "commands.castleflag.config.capture_time.effective": "Capture time: %s seconds",
   "commands.castleflag.config.capture_time.set_success": "Capture time set to %s seconds. Applies immediately, no restart needed.",
   "commands.castleflag.config.capture_time.reset_success": "Command override cleared. Capture time now comes from the config file: %s seconds",
+  "commands.castleflag.config.transfer_time.effective": "Flag transfer time: %s seconds",
+  "commands.castleflag.config.transfer_time.set_success": "Flag transfer time set to %s seconds. Applies immediately, no restart needed.",
+  "commands.castleflag.config.transfer_time.reset_success": "Command override cleared. Flag transfer time now comes from the config file: %s seconds",
 
   "message.castleflag.capture_started": "Your team is capturing the flag at %s, %s, %s!",
   "message.castleflag.capture_started_broadcast": "%s began capturing a flag at %s, %s, %s!",
@@ -79,6 +82,8 @@
   "screen.castleflag.flag_info.team": "Current team: %s",
   "screen.castleflag.flag_info.owner": "Founded by: %s",
   "screen.castleflag.flag_info.sealed": "Kingdom fallen - recapture impossible",
+  "screen.castleflag.flag_info.transfer": "Relocate flag",
+  "screen.castleflag.flag_info.transfer_in_progress": "Relocating... %s",
   "message.castleflag.tier_intersecting_zones": "Placement zones of several flags overlap here, so this flag's parent is ambiguous. Choose a spot inside only one flag's zone.",
   "message.castleflag.tier_too_close": "Too close to the parent flag: a child flag must be placed at least %s blocks away from it.",
   "message.castleflag.tier_parent_full": "This flag already has the maximum of 2 child flags.",
@@ -96,5 +101,10 @@
   "commands.castleflag.config.flag_area_slowdown.reset_success": "Command override cleared. Enemy block-break slowdown now comes from the config file: %s",
 
   "message.castleflag.storage_interact_blocked": "You cannot open storage blocks in the enemy team's territory.",
-  "message.castleflag.territory_no_build": "You cannot build in the enemy team's territory."
+  "message.castleflag.territory_no_build": "You cannot build in the enemy team's territory.",
+  "message.castleflag.transfer_started": "Flag relocation started (%s). Stay inside the territory!",
+  "message.castleflag.transfer_cancelled": "Flag relocation interrupted.",
+  "message.castleflag.transfer_received": "The flag moved into your inventory. Place it within its previous territory.",
+  "message.castleflag.transfer_wrong_team": "Only the flag's own team can place this flag.",
+  "message.castleflag.transfer_outside_area": "This flag can only be placed within its previous territory."
 }

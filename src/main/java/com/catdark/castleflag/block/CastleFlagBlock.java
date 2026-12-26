@@ -26,6 +26,7 @@ import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -78,7 +79,9 @@ public class CastleFlagBlock extends BaseEntityBlock {
                 .mapColor(MapColor.WOOD)
                 .strength(0.5F)
                 .sound(SoundType.WOOD)
-                .noOcclusion());
+                .noOcclusion()
+                // Indestructible outside Creative also means pistons cannot shove/pull it away.
+                .pushReaction(PushReaction.BLOCK));
         this.registerDefaultState(this.stateDefinition.any()
                 .setValue(FACING, Direction.NORTH)
                 .setValue(TEAM, FlagTeam.NEUTRAL)

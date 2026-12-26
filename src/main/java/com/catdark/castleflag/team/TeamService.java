@@ -3,9 +3,11 @@ package com.catdark.castleflag.team;
 import com.catdark.castleflag.block.CastleFlagBlock;
 import com.catdark.castleflag.config.CastleFlagConfig;
 import com.catdark.castleflag.network.ClientTerritoryCache;
+import com.catdark.castleflag.registry.ModBlocks;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -13,6 +15,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -320,6 +323,18 @@ public final class TeamService {
         return override >= 0 ? override : CastleFlagConfig.captureTimeSeconds();
     }
 
+    /** Effective flag-transfer time in seconds: a command-set override stored in world data wins over the config file. */
+    public static int effectiveTransferTimeSeconds(TeamData data) {
+        int override = data.getTransferTimeOverride();
+        return override >= 0 ? override : CastleFlagConfig.transferTimeSeconds();
+    }
+
+    /** Formats a duration in seconds as {@code m:ss} for transfer messages and the info screen button. */
+    public static String formatTransferTime(int totalSeconds) {
+        int seconds = Math.max(0, totalSeconds);
+        return (seconds / 60) + ":" + String.format("%02d", seconds % 60);
+    }
+
     /** Formats a capture radius for messages: "3" for whole numbers, "2.5" otherwise. */
     public static String formatCaptureRadius(double radius) {
         if (radius == Math.rint(radius)) {
@@ -562,7 +577,7 @@ public final class TeamService {
         data.addFlag(new TeamData.FlagRecord(
                 level.dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
-                placement.tier(), team, team, placement.parentKey(), false));
+                placement.tier(), team, team, placement.parentKey(), false, null, 0, 0, 0.0D));
     }
 
     /** The registered flag at the given lower-half position, or {@code null} (e.g. flags placed via {@code /setblock}). */
@@ -649,6 +664,127 @@ public final class TeamService {
             return null;
         }
         return currentLevel.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, location));
+    }
+
+    // ------------------------------------------------------------------ flag transfer (relocation)
+
+    /**
+     * Registry keys of transferred-flag placements currently going through
+     * {@code CastleFlagBlockItem.placeBlock}. The place-event safety net consumes its entry to
+     * skip the normal tier/distance resolution for that one placement (the item already
+     * validated the relocation-home circle instead). Main-thread only, like the rest of
+     * placement handling.
+     */
+    private static final Set<String> TRANSFERRED_PLACEMENTS = new HashSet<>();
+
+    /** Marks the placement at {@code key} as a relocation (see field doc). */
+    public static void markTransferredPlacement(String key) {
+        synchronized (TRANSFERRED_PLACEMENTS) {
+            TRANSFERRED_PLACEMENTS.add(key);
+        }
+    }
+
+    /** Removes and returns whether {@code key} was marked as a relocation placement. */
+    public static boolean consumeTransferredPlacement(String key) {
+        synchronized (TRANSFERRED_PLACEMENTS) {
+            return TRANSFERRED_PLACEMENTS.remove(key);
+        }
+    }
+
+    /**
+     * Identity of a flag being carried between pickup and re-placement, stored in the flag
+     * item's tag: its tier/team/owner/parent/seal survive the move, and {@code oldKey} lets
+     * the re-placement re-point its children's parent links to the new position key.
+     * {@code homeDimension/homeX/homeZ/homeRadius} is the relocation home circle (the
+     * territory the flag was first picked up from - it never moves afterwards).
+     */
+    public record TransferredFlag(int tier, FlagTeam team, FlagTeam ownerTeam, @Nullable String parentKey,
+                                  boolean sealed, String oldKey,
+                                  String homeDimension, int homeX, int homeZ, double homeRadius) {
+    }
+
+    /**
+     * Builds the flag item handed to a player when a transfer completes: a plain castle flag
+     * item whose tag carries the flag's identity. The relocation home is fixed here - the
+     * record's existing home if it has one, otherwise the territory around its current
+     * position - and never changes afterwards, so repeated transfers cannot creep further
+     * than the original circle.
+     */
+    public static ItemStack buildTransferredFlagStack(TeamData data, TeamData.FlagRecord record) {
+        ItemStack stack = new ItemStack(ModBlocks.CASTLE_FLAG_ITEM.get());
+        String homeDimension = record.homeDimension();
+        int homeX = record.homeX();
+        int homeZ = record.homeZ();
+        double homeRadius = record.homeRadius();
+        if (!record.hasHome()) {
+            homeDimension = record.dimension();
+            homeX = record.x();
+            homeZ = record.z();
+            homeRadius = effectiveFlagAreaRadius(data);
+        }
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("cfTier", record.tier());
+        tag.putString("cfTeam", record.team().getSerializedName());
+        tag.putString("cfOwner", record.ownerTeam().getSerializedName());
+        tag.putString("cfParent", record.parentKey() == null ? "" : record.parentKey());
+        tag.putBoolean("cfSealed", record.sealed());
+        tag.putString("cfOldKey", record.key());
+        tag.putString("cfHomeDim", homeDimension);
+        tag.putInt("cfHomeX", homeX);
+        tag.putInt("cfHomeZ", homeZ);
+        tag.putDouble("cfHomeRadius", homeRadius);
+        stack.setTag(tag);
+        return stack;
+    }
+
+    /** Parses the carried-flag identity from an item stack, or {@code null} for a plain flag item. */
+    @Nullable
+    public static TransferredFlag parseTransferredFlag(ItemStack stack) {
+        if (stack == null || !stack.hasTag()) {
+            return null;
+        }
+        CompoundTag tag = stack.getTag();
+        if (tag == null || !tag.contains("cfTier")) {
+            return null;
+        }
+        String parent = tag.getString("cfParent");
+        return new TransferredFlag(
+                tag.getInt("cfTier"),
+                FlagTeam.bySerializedName(tag.getString("cfTeam")),
+                FlagTeam.bySerializedName(tag.getString("cfOwner")),
+                parent.isEmpty() ? null : parent,
+                tag.getBoolean("cfSealed"),
+                tag.getString("cfOldKey"),
+                tag.getString("cfHomeDim"),
+                tag.getInt("cfHomeX"),
+                tag.getInt("cfHomeZ"),
+                tag.getDouble("cfHomeRadius"));
+    }
+
+    /** Whether {@code pos} lies inside the relocation home circle (same dimension + radius). */
+    public static boolean isWithinHomeArea(ServerLevel level, BlockPos pos, TransferredFlag transferred) {
+        if (!level.dimension().location().toString().equals(transferred.homeDimension())) {
+            return false;
+        }
+        double dist = horizontalDistance(pos.getX() + 0.5D, pos.getZ() + 0.5D,
+                transferred.homeX() + 0.5D, transferred.homeZ() + 0.5D);
+        return dist <= transferred.homeRadius();
+    }
+
+    /**
+     * Re-registers a relocated flag at its new position with its preserved identity (tier,
+     * teams, parent, seal, home) and re-points its children's parent links from the old key.
+     */
+    public static void registerTransferredFlag(ServerLevel level, BlockPos pos, TransferredFlag transferred) {
+        TeamData data = getData(level);
+        String newKey = flagKey(level, pos);
+        data.addFlag(new TeamData.FlagRecord(
+                level.dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                transferred.tier(), transferred.team(), transferred.ownerTeam(), transferred.parentKey(),
+                transferred.sealed(), transferred.homeDimension(), transferred.homeX(), transferred.homeZ(),
+                transferred.homeRadius()));
+        data.reparentChildren(transferred.oldKey(), newKey);
     }
 
     /** Sends the rejection message matching a blocked tier placement. */

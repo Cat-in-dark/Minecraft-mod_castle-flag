@@ -64,6 +64,13 @@ public class CastleFlagBlockItem extends BlockItem {
         ServerLevel level = (ServerLevel) context.getLevel();
         TeamData data = TeamService.getData(level);
 
+        // A relocated flag carries its identity in the item tag: placement then follows the
+        // relocation rules instead of the normal tier resolution (see placeTransferred).
+        TeamService.TransferredFlag transferred = TeamService.parseTransferredFlag(context.getItemStack());
+        if (transferred != null) {
+            return placeTransferred(context, state, level, data, player, transferred);
+        }
+
         TeamService.PlacementDecision decision = TeamService.resolvePlacement(data, player.getUUID());
         if (decision.blocked()) {
             TeamService.sendBlockedMessage(player, decision.blockedReason(), context.getClickedPos(), data);
@@ -104,6 +111,43 @@ public class CastleFlagBlockItem extends BlockItem {
         }
         if (placed && decision.newlyAssigned()) {
             TeamService.assignFromFlagPlacement(player, decision.team());
+        }
+        return placed;
+    }
+
+    /**
+     * Places a relocated flag: only its own team may place it, and only inside the relocation
+     * home circle it remembers - the normal tier-radius restrictions do not apply, the flag
+     * keeps the tier/parent/seal stored in its tag. The place-event safety net is told to skip
+     * its tier resolution for this placement via {@link TeamService#markTransferredPlacement}.
+     */
+    private boolean placeTransferred(BlockPlaceContext context, BlockState state, ServerLevel level, TeamData data,
+                                     ServerPlayer player, TeamService.TransferredFlag transferred) {
+        if (data.getTeam(player.getUUID()) != transferred.team()) {
+            player.sendSystemMessage(Component.translatable("message.castleflag.transfer_wrong_team")
+                    .withStyle(ChatFormatting.RED));
+            return false;
+        }
+        // Same free-cell-above rule as a normal placement (the two-block flag needs its upper half).
+        BlockPos above = context.getClickedPos().above();
+        if (!level.getBlockState(above).canBeReplaced(context)) {
+            player.sendSystemMessage(Component.translatable("message.castleflag.no_space_above")
+                    .withStyle(ChatFormatting.RED));
+            return false;
+        }
+        if (!TeamService.isWithinHomeArea(level, context.getClickedPos(), transferred)) {
+            player.sendSystemMessage(Component.translatable("message.castleflag.transfer_outside_area")
+                    .withStyle(ChatFormatting.RED));
+            return false;
+        }
+
+        BlockState corrected = state.setValue(CastleFlagBlock.TEAM, transferred.team());
+        String key = TeamService.flagKey(level, context.getClickedPos());
+        TeamService.markTransferredPlacement(key);
+        boolean placed = super.placeBlock(context, corrected);
+        TeamService.consumeTransferredPlacement(key); // cleanup in case the safety net never fired
+        if (placed) {
+            TeamService.registerTransferredFlag(level, context.getClickedPos(), transferred);
         }
         return placed;
     }
