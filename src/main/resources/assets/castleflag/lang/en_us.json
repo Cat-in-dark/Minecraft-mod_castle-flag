@@ -78,6 +78,7 @@
   "message.castleflag.tier_parent_full": "This flag already has the maximum of 2 child flags.",
   "message.castleflag.tier_enemy_zone": "You cannot place a flag within an enemy flag's zone.",
   "message.castleflag.tier_team_has_main": "Your team already has a main (tier 1) flag. New flags must be placed within the zone of your existing flags (see tierMinRadius/tierMaxRadius).",
+  "message.castleflag.tier_max_zone": "This spot is inside the zone of a tier %s (max tier) flag - nothing can be placed here.",
   "message.castleflag.break_creative_only": "A castle flag can only be broken in Creative mode. Capture it instead!",
 
   "commands.castleflag.config.flag_area_radius.effective": "Flag territory radius: %s blocks",

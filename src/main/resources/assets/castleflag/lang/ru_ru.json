@@ -78,6 +78,7 @@
   "message.castleflag.tier_parent_full": "У этого флага уже максимальное число дочерних флагов (2).",
   "message.castleflag.tier_enemy_zone": "Нельзя ставить флаг в зоне вражеского флага.",
   "message.castleflag.tier_team_has_main": "У вашей команды уже есть главный (тир 1) флаг. Новые флаги ставятся в зоне существующих флагов вашей команды (см. tierMinRadius/tierMaxRadius).",
+  "message.castleflag.tier_max_zone": "Это место в зоне флага максимального тира (%s) - здесь нельзя ничего ставить.",
   "message.castleflag.break_creative_only": "Замковый флаг можно сломать только в творческом режиме. Захватите его вместо этого!",
 
   "commands.castleflag.config.flag_area_radius.effective": "Радиус территории флага: %s блоков",

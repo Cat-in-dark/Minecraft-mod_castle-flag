@@ -131,6 +131,13 @@ public class CastleFlagBlockEntity extends BlockEntity {
         }
 
         TeamData data = TeamService.getData(level);
+
+        // Periodically drop registry records whose flag blocks are gone (orphans from older
+        // bugs or world edits) so the child counts behind the capture gate stay honest.
+        if (tickCounter % 100 == 0) {
+            TeamService.pruneStaleFlags(data, level);
+        }
+
         FlagTeam flagTeam = state.getValue(CastleFlagBlock.TEAM);
         TeamData.FlagRecord flagRecord = TeamService.findFlagAt(data, level, pos);
 
