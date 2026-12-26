@@ -123,9 +123,10 @@ public class CastleFlagBlock extends BaseEntityBlock {
     }
 
     @Override
-    public boolean propagateSkylightOcclusion(BlockGetter level, BlockPos pos) {
-        // (1.20.1 signature: no BlockState parameter - it lives on BlockStateBase.)
-        return false;
+    public boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
+        // The flag never shadows skylight. (1.20.1 Block declares this hook; the
+        // default already returns true for our non-full shape, kept explicit here.)
+        return true;
     }
 
     @Override
