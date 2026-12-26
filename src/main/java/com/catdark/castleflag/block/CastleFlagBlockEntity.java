@@ -133,6 +133,23 @@ public class CastleFlagBlockEntity extends BlockEntity {
         TeamData data = TeamService.getData(level);
         FlagTeam flagTeam = state.getValue(CastleFlagBlock.TEAM);
         TeamData.FlagRecord flagRecord = TeamService.findFlagAt(data, level, pos);
+
+        // The registry is the source of truth for who holds a registered flag. A distant
+        // kingdom fall flips records without loading their chunks, so once a chunk (re)loads
+        // reconcile the blocks with the record. One tick only: afterwards the states match.
+        if (flagRecord != null && !flagRecord.team().isNeutral() && flagRecord.team() != flagTeam) {
+            FlagTeam holder = flagRecord.team();
+            level.setBlock(pos, state.setValue(CastleFlagBlock.TEAM, holder), Block.UPDATE_ALL);
+            BlockPos above = pos.above();
+            BlockState aboveState = level.getBlockState(above);
+            if (aboveState.getBlock() instanceof CastleFlagBlock
+                    && aboveState.getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.UPPER) {
+                level.setBlock(above, aboveState.setValue(CastleFlagBlock.TEAM, holder), Block.UPDATE_ALL);
+            }
+            ModNetwork.requestSync(); // the territory anchor team follows the block state
+            return;
+        }
+
         double radius = TeamService.effectiveCaptureRadius(data);
         int captureSeconds = TeamService.effectiveCaptureTimeSeconds(data);
 
@@ -282,6 +299,15 @@ public class CastleFlagBlockEntity extends BlockEntity {
             TeamService.updateFlagTeamAt(data, level, pos, newTeam);
         }
 
+        // Taking the enemy's main (tier 1) flag topples their whole kingdom: every flag the
+        // fallen team founded flips to the capturing team right away. This is gameplay, not
+        // messaging, so it does not depend on the capture-broadcast toggle below.
+        boolean kingdomFallen = record != null && record.tier() == 1
+                && newTeam != record.ownerTeam() && !newTeam.isNeutral();
+        if (kingdomFallen) {
+            TeamService.transferFallenKingdomFlags(level, record.ownerTeam(), newTeam, record.key());
+        }
+
         captureProgress = 0.0D;
         capturingTeam = FlagTeam.NEUTRAL;
         wasProgressing = false;
@@ -300,8 +326,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
                     newTeam.displayName(), pos.getX(), pos.getY(), pos.getZ()), capturers);
         }
         // Taking the enemy's main (tier 1) flag means their kingdom has fallen.
-        if (record != null && record.tier() == 1 && newTeam != record.ownerTeam()
-                && CastleFlagConfig.broadcastCaptureEvents()) {
+        if (kingdomFallen && CastleFlagConfig.broadcastCaptureEvents()) {
             broadcastExcept(level.getServer(), Component.translatable(
                     "message.castleflag.kingdom_fallen", record.ownerTeam().displayName()), List.of());
         }

@@ -5,14 +5,18 @@ import com.catdark.castleflag.config.CastleFlagConfig;
 import com.catdark.castleflag.network.ClientTerritoryCache;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.storage.DimensionDataStorage;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
@@ -493,6 +497,69 @@ public final class TeamService {
     /** Records a capture: the given flag's current holder team flips. */
     public static void updateFlagTeamAt(TeamData data, ServerLevel level, BlockPos pos, FlagTeam team) {
         data.updateFlagTeam(flagKey(level, pos), team);
+    }
+
+    /**
+     * Kingdom fallen: every flag founded by {@code fallenOwner} (any dimension) flips to the
+     * capturing team the moment the enemy main (tier 1) flag is taken. The registry is updated
+     * for all of them; blocks flip immediately where their chunk is loaded and are left to the
+     * block-entity reconciliation (record team wins over block state) elsewhere, so a distant
+     * capture never force-loads chunks. {@code exceptKey} is the flag whose capture triggered
+     * the fall (already flipped by the caller). Returns how many flags actually changed hands.
+     */
+    public static int transferFallenKingdomFlags(ServerLevel level, FlagTeam fallenOwner, FlagTeam newTeam,
+                                                  String exceptKey) {
+        TeamData data = getData(level);
+        int flipped = 0;
+        for (TeamData.FlagRecord flag : data.flags()) {
+            if (flag.ownerTeam() != fallenOwner || flag.key().equals(exceptKey) || flag.team() == newTeam) {
+                continue;
+            }
+            data.updateFlagTeam(flag.key(), newTeam);
+            flipped++;
+            flipFlagBlocks(level, flag, newTeam);
+        }
+        return flipped;
+    }
+
+    /** Flips both halves' TEAM property to {@code team} if the flag's chunk is already loaded. */
+    private static void flipFlagBlocks(ServerLevel currentLevel, TeamData.FlagRecord flag, FlagTeam team) {
+        ServerLevel level = resolveLevel(currentLevel, flag.dimension());
+        if (level == null) {
+            return;
+        }
+        BlockPos pos = new BlockPos(flag.x(), flag.y(), flag.z());
+        if (!level.hasChunkAt(pos)) {
+            return; // never force-load a chunk for a distant flip; reconciliation fixes it on load
+        }
+        BlockState state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof CastleFlagBlock)
+                || state.getValue(CastleFlagBlock.HALF) != DoubleBlockHalf.LOWER
+                || state.getValue(CastleFlagBlock.TEAM) == team) {
+            return;
+        }
+        level.setBlock(pos, state.setValue(CastleFlagBlock.TEAM, team), Block.UPDATE_ALL);
+        // The cloth lives on the upper half: it must flip colour together with the lower half.
+        BlockPos above = pos.above();
+        BlockState aboveState = level.getBlockState(above);
+        if (aboveState.getBlock() instanceof CastleFlagBlock
+                && aboveState.getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.UPPER
+                && aboveState.getValue(CastleFlagBlock.TEAM) != team) {
+            level.setBlock(above, aboveState.setValue(CastleFlagBlock.TEAM, team), Block.UPDATE_ALL);
+        }
+    }
+
+    /** The level matching a record's dimension string, or {@code null} if it is not loaded/registered. */
+    @Nullable
+    private static ServerLevel resolveLevel(ServerLevel currentLevel, String dimension) {
+        if (dimension.equals(currentLevel.dimension().location().toString())) {
+            return currentLevel;
+        }
+        ResourceLocation location = ResourceLocation.tryParse(dimension);
+        if (location == null) {
+            return null;
+        }
+        return currentLevel.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, location));
     }
 
     /** Sends the rejection message matching a blocked tier placement. */
