@@ -6,6 +6,7 @@ import com.catdark.castleflag.block.CastleFlagBlockEntity;
 import com.catdark.castleflag.config.CastleFlagConfig;
 import com.catdark.castleflag.network.ClientTerritoryCache;
 import com.catdark.castleflag.network.FlagInfoPacket;
+import com.catdark.castleflag.network.JoinConfirmPacket;
 import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.team.FlagTeam;
 import com.catdark.castleflag.team.TeamData;
@@ -121,7 +122,8 @@ public final class ModEvents {
     /**
      * Right-clicking a flag opens its info screen - but only for a player of the team that
      * currently holds the flag (for flags without a registry record, the block-state team).
-     * Everyone else's click falls through to vanilla (nothing special happens on a flag).
+     * A neutral player right-clicking a tier 1 main flag instead gets a join confirmation
+     * popup. Everyone else's click falls through to vanilla (nothing happens on a flag).
      * The interaction is cancelled when the screen opens so no block placement slips
      * through against the flag.
      */
@@ -144,6 +146,16 @@ public final class ModEvents {
         FlagTeam playerTeam = data.getTeam(player.getUUID());
         TeamData.FlagRecord record = TeamService.findFlagAt(data, level, lowerPos);
         FlagTeam currentTeam = record != null ? record.team() : state.getValue(CastleFlagBlock.TEAM);
+        if (playerTeam.isNeutral()) {
+            // A neutral right-clicking a tier 1 (main) flag may join its holding team,
+            // after an explicit confirmation on the client (server re-validates on confirm).
+            if (record != null && record.tier() == 1 && !currentTeam.isNeutral()) {
+                event.setCanceled(true); // no block placement slips through against the flag
+                ModNetwork.sendJoinConfirm(player, new JoinConfirmPacket(
+                        level.dimension().location(), lowerPos, currentTeam, record.ownerTeam()));
+            }
+            return;
+        }
         if (currentTeam.isNeutral() || playerTeam != currentTeam) {
             return;
         }

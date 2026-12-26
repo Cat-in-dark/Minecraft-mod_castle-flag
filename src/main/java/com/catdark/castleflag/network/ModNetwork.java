@@ -56,6 +56,12 @@ public final class ModNetwork {
         CHANNEL.registerMessage(2, TransferRequestPacket.class,
                 TransferRequestPacket::encode, TransferRequestPacket::decode, TransferRequestPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(3, JoinConfirmPacket.class,
+                JoinConfirmPacket::encode, JoinConfirmPacket::decode, JoinConfirmPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(4, JoinTeamRequestPacket.class,
+                JoinTeamRequestPacket::encode, JoinTeamRequestPacket::decode, JoinTeamRequestPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
     /** Sends one player the data for their flag info screen (right-click on an own-team flag). */
@@ -65,6 +71,16 @@ public final class ModNetwork {
 
     /** Sends a relocation request from the flag info screen's Relocate button to the server. */
     public static void requestTransfer(TransferRequestPacket packet) {
+        CHANNEL.sendToServer(packet);
+    }
+
+    /** Sends a neutral player the join-confirmation popup for a tier 1 flag they right-clicked. */
+    public static void sendJoinConfirm(ServerPlayer player, JoinConfirmPacket packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+
+    /** Sends a confirmed join request from the confirmation popup to the server. */
+    public static void requestJoinTeam(JoinTeamRequestPacket packet) {
         CHANNEL.sendToServer(packet);
     }
 
