@@ -449,6 +449,11 @@ public final class TeamService {
         return count;
     }
 
+    /** Whether the given flag has any registered direct children (leaf flags are never capture-gated). */
+    public static boolean hasAnyChild(TeamData data, String parentKey) {
+        return childCount(data, parentKey) > 0;
+    }
+
     /** Whether any direct child of the given flag is currently held by {@code team} (capture gate). */
     public static boolean hasChildHeldBy(TeamData data, String parentKey, FlagTeam team) {
         for (TeamData.FlagRecord flag : data.flags()) {
