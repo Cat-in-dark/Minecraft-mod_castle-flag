@@ -71,13 +71,14 @@ public class FlagInfoScreen extends Screen {
                 ? Component.translatable("screen.castleflag.flag_info.transfer_in_progress",
                         TeamService.formatTransferTime(this.transferSecondsLeft))
                 : Component.translatable("screen.castleflag.flag_info.transfer");
-        addRenderableWidget(Button.builder(transferLabel, button -> {
+        Button transferButton = Button.builder(transferLabel, button -> {
                     ModNetwork.requestTransfer(new TransferRequestPacket(this.dimension, this.pos));
                     this.onClose();
                 })
                 .bounds(centerX - 100, panelY + PANEL_HEIGHT - 48, 200, 20)
-                .active(!transferring)
-                .build());
+                .build();
+        transferButton.active = !transferring; // 1.20.1 widgets expose `active` as a field, not a builder option
+        addRenderableWidget(transferButton);
 
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), button -> this.onClose())
                 .bounds(centerX - 100, panelY + PANEL_HEIGHT - 24, 200, 20)

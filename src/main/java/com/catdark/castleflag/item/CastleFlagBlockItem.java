@@ -66,7 +66,11 @@ public class CastleFlagBlockItem extends BlockItem {
 
         // A relocated flag carries its identity in the item tag: placement then follows the
         // relocation rules instead of the normal tier resolution (see placeTransferred).
-        TeamService.TransferredFlag transferred = TeamService.parseTransferredFlag(context.getItemStack());
+        // (BlockPlaceContext exposes no stack accessor in 1.20.1 - check both hands.)
+        TeamService.TransferredFlag transferred = TeamService.parseTransferredFlag(player.getMainHandItem());
+        if (transferred == null) {
+            transferred = TeamService.parseTransferredFlag(player.getOffhandItem());
+        }
         if (transferred != null) {
             return placeTransferred(context, state, level, data, player, transferred);
         }

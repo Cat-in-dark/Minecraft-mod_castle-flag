@@ -25,7 +25,7 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.BlockEvent;
-import net.minecraftforge.event.level.ExplodeEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -195,18 +195,13 @@ public final class ModEvents {
      * is untouched (handled in onBlockBreak above).
      */
     @SubscribeEvent
-    public static void onExplode(ExplodeEvent event) {
+    public static void onExplode(ExplosionEvent.Detonate event) {
         event.getAffectedBlocks().removeIf(pos ->
                 event.getLevel().getBlockState(pos).getBlock() instanceof CastleFlagBlock);
     }
 
-    /** Fire never spreads onto (or through) a flag block. */
-    @SubscribeEvent
-    public static void onFlameExpand(BlockEvent.FlameExpandEvent event) {
-        if (event.getLevel().getBlockState(event.getPos()).getBlock() instanceof CastleFlagBlock) {
-            event.setCanceled(true);
-        }
-    }
+    // (Fire needs no handler: vanilla fire only spreads into replaceable cells, and a flag
+    // block is solid - flames can never take its cell or ignite it.)
 
     /**
      * Slows block breaking for opposing-team players inside a flag's territory.

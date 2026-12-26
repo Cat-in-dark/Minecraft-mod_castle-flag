@@ -5,7 +5,9 @@ import com.catdark.castleflag.block.CastleFlagBlockEntity;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -48,7 +50,8 @@ public final class TransferRequestPacket {
                 if (player == null || player.getServer() == null) {
                     return;
                 }
-                ServerLevel level = player.getServer().getLevel(packet.dimension);
+                ServerLevel level = player.getServer().getLevel(
+                        ResourceKey.create(Registries.DIMENSION, packet.dimension));
                 if (level == null) {
                     return;
                 }
