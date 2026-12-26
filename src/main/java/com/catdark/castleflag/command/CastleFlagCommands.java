@@ -134,7 +134,7 @@ public final class CastleFlagCommands {
                                 .then(Commands.literal("reset")
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> resetTierMinRadius(context.getSource())))
-                                .then(Commands.argument("minRadius", DoubleArgumentType.doubleArg(0.5D, 1000.0D))
+                                .then(Commands.argument("minRadius", DoubleArgumentType.doubleArg(0.5D, 10000.0D))
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> setTierMinRadius(context.getSource(),
                                                 DoubleArgumentType.getDouble(context, "minRadius")))))
@@ -143,7 +143,7 @@ public final class CastleFlagCommands {
                                 .then(Commands.literal("reset")
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> resetTierMaxRadius(context.getSource())))
-                                .then(Commands.argument("maxRadius", DoubleArgumentType.doubleArg(0.5D, 1000.0D))
+                                .then(Commands.argument("maxRadius", DoubleArgumentType.doubleArg(0.5D, 10000.0D))
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> setTierMaxRadius(context.getSource(),
                                                 DoubleArgumentType.getDouble(context, "maxRadius")))))

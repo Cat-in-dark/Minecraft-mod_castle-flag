@@ -63,12 +63,12 @@ public final class CastleFlagConfig {
                     "children each. A new flag must sit within [minChildRadius, maxChildRadius] of exactly one parent",
                     "flag (its zone must not overlap any other flag's zone). Can also be changed at runtime with",
                     "/castleflag config tierMinRadius <value>.")
-            .defineInRange("flagTiers.minChildRadius", 300.0D, 0.5D, 1000.0D);
+            .defineInRange("flagTiers.minChildRadius", 1300.0D, 0.5D, 10000.0D);
 
     public static final ForgeConfigSpec.DoubleValue TIER_MAX_CHILD_RADIUS = BUILDER
             .comment("Maximum horizontal distance (in blocks) from a parent flag at which a next-tier flag may be placed.",
                     "See minChildRadius above. Can also be changed at runtime with /castleflag config tierMaxRadius <value>.")
-            .defineInRange("flagTiers.maxChildRadius", 450.0D, 0.5D, 1000.0D);
+            .defineInRange("flagTiers.maxChildRadius", 1400.0D, 0.5D, 10000.0D);
 
     public static final ForgeConfigSpec.BooleanValue BROADCAST_CAPTURE_EVENTS = BUILDER
             .comment("Broadcast a chat message to all online players when a flag capture starts or completes.")
