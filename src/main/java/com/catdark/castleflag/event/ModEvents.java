@@ -61,26 +61,33 @@ public final class ModEvents {
             return;
         }
         TeamData data = TeamService.getData(level);
+
+        // Tier resolution first (lower half, non-neutral placements; mirrors CastleFlagBlockItem):
+        // a founding (tier 1) flag is exempt from the origin-distance limit, so the tier must
+        // be known before the distance check below. Registration is idempotent by flag key.
+        TeamService.TierPlacement tier = null;
+        FlagTeam placedTeam = event.getPlacedBlock().getValue(CastleFlagBlock.TEAM);
+        if (event.getPlacedBlock().getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.LOWER
+                && !placedTeam.isNeutral()) {
+            tier = TeamService.resolveTierPlacement(data, level, event.getPos(), placedTeam);
+            if (!tier.allowed()) {
+                event.setCanceled(true);
+                TeamService.sendTierBlockedMessage(player, tier, data);
+                return;
+            }
+        }
+
         TeamService.BlockReason blocked = TeamService.checkPlacement(level, player, event.getPos(), data);
+        if (blocked == TeamService.BlockReason.TOO_FAR && tier != null && tier.tier() == 1) {
+            blocked = TeamService.BlockReason.NONE; // founding a team ignores the origin limit
+        }
         if (blocked != TeamService.BlockReason.NONE) {
             event.setCanceled(true);
             TeamService.sendBlockedMessage(player, blocked, event.getPos(), data);
             return;
         }
-        // Tier-tree safety net (mirrors CastleFlagBlockItem; registration is idempotent by flag key).
-        // Only the lower half carries the tree record; neutral bypass placements keep legacy behaviour.
-        if (event.getPlacedBlock().getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.LOWER) {
-            FlagTeam placedTeam = event.getPlacedBlock().getValue(CastleFlagBlock.TEAM);
-            if (!placedTeam.isNeutral()) {
-                TeamService.TierPlacement tier = TeamService.resolveTierPlacement(
-                        data, level, event.getPos(), placedTeam);
-                if (!tier.allowed()) {
-                    event.setCanceled(true);
-                    TeamService.sendTierBlockedMessage(player, tier, data);
-                    return;
-                }
-                TeamService.registerPlacedFlag(level, event.getPos(), placedTeam, tier);
-            }
+        if (tier != null) {
+            TeamService.registerPlacedFlag(level, event.getPos(), placedTeam, tier);
         }
     }
 

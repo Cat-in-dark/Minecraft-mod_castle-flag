@@ -16,7 +16,8 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * Item used to place a {@link CastleFlagBlock}. This is where the placement rules are enforced:
  * <ul>
- *   <li>too far from the configured centre &rarr; placement denied (see config / command);</li>
+ *   <li>too far from the configured centre &rarr; placement denied (see config / command;
+ *       founding a team's tier 1 flag is exempt from this limit);</li>
  *   <li>no free cell above the pole for the upper (crossbar) half &rarr; placement denied;</li>
  *   <li>a neutral player joining the first free team, or denied when both teams already have a member;</li>
  *   <li>a player who already has a team simply places a flag of their own team's colour.</li>
@@ -63,9 +64,9 @@ public class CastleFlagBlockItem extends BlockItem {
         ServerLevel level = (ServerLevel) context.getLevel();
         TeamData data = TeamService.getData(level);
 
-        TeamService.BlockReason blocked = TeamService.checkPlacement(level, player, context.getClickedPos(), data);
-        if (blocked != TeamService.BlockReason.NONE) {
-            TeamService.sendBlockedMessage(player, blocked, context.getClickedPos(), data);
+        TeamService.PlacementDecision decision = TeamService.resolvePlacement(data, player.getUUID());
+        if (decision.blocked()) {
+            TeamService.sendBlockedMessage(player, decision.blockedReason(), context.getClickedPos(), data);
             return false;
         }
 
@@ -79,13 +80,19 @@ public class CastleFlagBlockItem extends BlockItem {
             return false;
         }
 
-        TeamService.PlacementDecision decision = TeamService.resolvePlacement(data, player.getUUID());
-
         // Tier tree: the position decides the tier/parent (or rejects the placement).
         TeamService.TierPlacement tier = TeamService.resolveTierPlacement(
                 data, level, context.getClickedPos(), decision.team());
         if (!tier.allowed()) {
             TeamService.sendTierBlockedMessage(player, tier, data);
+            return false;
+        }
+
+        // Origin-distance limit: applies to expanding a kingdom (tier 2/3 flags), but founding
+        // a team's main (tier 1) flag is always allowed - a team must be able to start out
+        // wherever its players happen to be, however far from the placement center that is.
+        if (tier.tier() > 1 && !TeamService.isWithinPlacementLimit(player, context.getClickedPos(), data)) {
+            TeamService.sendBlockedMessage(player, TeamService.BlockReason.TOO_FAR, context.getClickedPos(), data);
             return false;
         }
 
