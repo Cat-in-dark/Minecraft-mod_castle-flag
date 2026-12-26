@@ -4,10 +4,12 @@ import com.catdark.castleflag.registry.ModBlockEntities;
 import com.catdark.castleflag.team.FlagTeam;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Mirror;
@@ -21,6 +23,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -30,21 +33,45 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import javax.annotation.Nullable;
 
 /**
- * The placeable castle flag: a wooden pole with a cloth that takes the colour of the
- * team stored in the {@link #TEAM} block-state property (grey = neutral, red = team 1, blue = team 2).
+ * The placeable castle flag: a two-block-tall wooden holder shaped like the letter
+ * "Г" — a vertical pole (lower half) topped by a horizontal crossbar with a hanging
+ * cloth (upper half) that takes the colour of the team stored in the {@link #TEAM}
+ * block-state property (grey = neutral, red = team 1, blue = team 2).
+ * <p>
+ * The flag has no collision (you can walk straight through it) and needs no support:
+ * it floats wherever it was placed and does not break when the block underneath is
+ * removed. Only the lower half owns the capture block entity and territory anchor.
  * <p>
  * Which team a freshly placed flag shows is decided by the item
  * ({@code CastleFlagBlockItem}) together with {@code TeamService} at placement time.
- * Flags placed by other means (e.g. {@code /setblock}) stay neutral.
+ * Flags placed by other means (e.g. {@code /setblock}) stay neutral and single-half.
  */
 public class CastleFlagBlock extends BaseEntityBlock {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final EnumProperty<FlagTeam> TEAM = EnumProperty.create("team", FlagTeam.class);
+    public static final EnumProperty<DoubleBlockHalf> HALF = BlockStateProperties.DOUBLE_BLOCK_HALF;
 
-    /** Only the pole collides / can be clicked; the cloth is decoration you can walk through, like a banner seen from the side. */
-    private static final VoxelShape POLE_SHAPE = Shapes.or(
+    /** Lower half clickable outline: pole + stand foot. Selection only — collision is empty (see {@link #getCollisionShape}). */
+    private static final VoxelShape LOWER_SHAPE = Shapes.or(
             Block.box(7.0D, 0.0D, 7.0D, 9.0D, 16.0D, 9.0D),
-            Block.box(6.0D, 15.0D, 6.0D, 10.0D, 16.0D, 10.0D));
+            Block.box(5.0D, 0.0D, 5.0D, 11.0D, 2.0D, 11.0D));
+
+    private static final VoxelShape POLE_COLUMN = Block.box(7.0D, 0.0D, 7.0D, 9.0D, 16.0D, 9.0D);
+    private static final VoxelShape FINIAL = Block.box(6.0D, 15.0D, 6.0D, 10.0D, 16.0D, 10.0D);
+
+    // Upper-half clickable outlines per facing: pole + finial + crossbar arm + hanging cloth.
+    private static final VoxelShape UPPER_EAST = Shapes.or(POLE_COLUMN, FINIAL,
+            Block.box(7.0D, 14.0D, 7.0D, 15.0D, 16.0D, 9.0D),
+            Block.box(9.0D, 4.0D, 7.0D, 15.0D, 14.0D, 8.0D));
+    private static final VoxelShape UPPER_SOUTH = Shapes.or(POLE_COLUMN, FINIAL,
+            Block.box(7.0D, 14.0D, 7.0D, 9.0D, 16.0D, 15.0D),
+            Block.box(8.0D, 4.0D, 9.0D, 9.0D, 14.0D, 15.0D));
+    private static final VoxelShape UPPER_WEST = Shapes.or(POLE_COLUMN, FINIAL,
+            Block.box(1.0D, 14.0D, 7.0D, 9.0D, 16.0D, 9.0D),
+            Block.box(1.0D, 4.0D, 8.0D, 7.0D, 14.0D, 9.0D));
+    private static final VoxelShape UPPER_NORTH = Shapes.or(POLE_COLUMN, FINIAL,
+            Block.box(7.0D, 14.0D, 1.0D, 9.0D, 16.0D, 9.0D),
+            Block.box(7.0D, 4.0D, 1.0D, 8.0D, 14.0D, 7.0D));
 
     public CastleFlagBlock() {
         super(Properties.of()
@@ -54,12 +81,13 @@ public class CastleFlagBlock extends BaseEntityBlock {
                 .noOcclusion());
         this.registerDefaultState(this.stateDefinition.any()
                 .setValue(FACING, Direction.NORTH)
-                .setValue(TEAM, FlagTeam.NEUTRAL));
+                .setValue(TEAM, FlagTeam.NEUTRAL)
+                .setValue(HALF, DoubleBlockHalf.LOWER));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING, TEAM);
+        builder.add(FACING, TEAM, HALF);
     }
 
     @Nullable
@@ -69,16 +97,56 @@ public class CastleFlagBlock extends BaseEntityBlock {
         return this.defaultBlockState().setValue(FACING, context.getHorizontalDirection());
     }
 
-    @Override
-    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-        // A flag pole has to be planted into a solid surface, just like a flower needs soil.
-        BlockPos below = pos.below();
-        return level.getBlockState(below).isFaceSturdy(level, below, Direction.UP);
-    }
+    // No canSurvive override on purpose: a flag floats wherever it was placed and never
+    // breaks just because the block under it was removed (flags are territory markers,
+    // not plants).
 
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return POLE_SHAPE;
+        // Clickable outline only (so the flag can be targeted, e.g. broken in Creative);
+        // actual collision is empty, see getCollisionShape.
+        if (state.getValue(HALF) == DoubleBlockHalf.LOWER) {
+            return LOWER_SHAPE;
+        }
+        return switch (state.getValue(FACING)) {
+            case EAST -> UPPER_EAST;
+            case SOUTH -> UPPER_SOUTH;
+            case WEST -> UPPER_WEST;
+            default -> UPPER_NORTH;
+        };
+    }
+
+    @Override
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        // The whole two-block flag is walk-through decoration: players and mobs pass through it.
+        return Shapes.empty();
+    }
+
+    @Override
+    public boolean propagateSkylightOcclusion(BlockState state, BlockGetter level, BlockPos pos) {
+        return false;
+    }
+
+    @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        // Raise the upper half (pole top, crossbar and hanging cloth) above the lower pole.
+        // The item checks beforehand that the cell above is free/replaceable.
+        level.setBlock(pos.above(), state.setValue(HALF, DoubleBlockHalf.UPPER), Block.UPDATE_ALL);
+    }
+
+    @Override
+    public void playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+        super.playerWillDestroy(level, pos, state, player);
+        if (!level.isClientSide()) {
+            // Breaking one half (Creative only — survival breaking is cancelled in ModEvents)
+            // removes the other half too, so no orphan half is left floating.
+            BlockPos otherPos = state.getValue(HALF) == DoubleBlockHalf.LOWER ? pos.above() : pos.below();
+            BlockState otherState = level.getBlockState(otherPos);
+            if (otherState.getBlock() == this && otherState.getValue(HALF) != state.getValue(HALF)) {
+                level.destroyBlock(otherPos, false);
+            }
+        }
     }
 
     @Override
@@ -107,7 +175,8 @@ public class CastleFlagBlock extends BaseEntityBlock {
 
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
-        if (level.isClientSide()) {
+        // Only the lower half owns the capture logic (and the territory anchor).
+        if (level.isClientSide() || state.getValue(HALF) != DoubleBlockHalf.LOWER) {
             return null;
         }
         return createTickerHelper(type, ModBlockEntities.CASTLE_FLAG.get(), CastleFlagBlockEntity::serverTick);

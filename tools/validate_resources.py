@@ -83,7 +83,8 @@ print(f"translation keys referenced from Java: {len(referenced)}")
 
 # ---- 5. blockstate coverage + model/texture references ----------------------
 blockstate = load_json(os.path.join(RES, "assets/castleflag/blockstates/castle_flag.json"))
-expected = {f"facing={f},team={t}" for f in ("north", "east", "south", "west")
+expected = {f"facing={f},half={h},team={t}" for f in ("north", "east", "south", "west")
+            for h in ("lower", "upper")
             for t in ("neutral", "team1", "team2")}
 actual = set(blockstate.get("variants", {}))
 check(actual == expected, f"blockstate variants mismatch: missing={sorted(expected-actual)}, extra={sorted(actual-expected)}")

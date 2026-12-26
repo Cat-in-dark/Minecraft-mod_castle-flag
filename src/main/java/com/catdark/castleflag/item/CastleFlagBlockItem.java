@@ -3,6 +3,9 @@ package com.catdark.castleflag.item;
 import com.catdark.castleflag.block.CastleFlagBlock;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.BlockItem;
@@ -14,11 +17,12 @@ import net.minecraft.world.level.block.state.BlockState;
  * Item used to place a {@link CastleFlagBlock}. This is where the placement rules are enforced:
  * <ul>
  *   <li>too far from the configured centre &rarr; placement denied (see config / command);</li>
+ *   <li>no free cell above the pole for the upper (crossbar) half &rarr; placement denied;</li>
  *   <li>a neutral player joining the first free team, or denied when both teams already have a member;</li>
  *   <li>a player who already has a team simply places a flag of their own team's colour.</li>
  * </ul>
  * The team is persisted only after the block was really placed, so a failed placement
- * (invalid support block, protection by another mod firing {@code EntityPlaceEvent}, ...)
+ * (blocked upper half, protection by another mod firing {@code EntityPlaceEvent}, ...)
  * never assigns a team by accident. As a safety net for paths that bypass this item,
  * {@code ModEvents} re-checks the same rules on {@code EntityPlaceEvent}.
  */
@@ -62,6 +66,16 @@ public class CastleFlagBlockItem extends BlockItem {
         TeamService.BlockReason blocked = TeamService.checkPlacement(level, player, context.getClickedPos(), data);
         if (blocked != TeamService.BlockReason.NONE) {
             TeamService.sendBlockedMessage(player, blocked, context.getClickedPos(), data);
+            return false;
+        }
+
+        // The flag is two blocks tall: the cell above the pole must be free (or replaceable)
+        // for the upper half with the crossbar and cloth. Checked before anything is
+        // persisted, so a denied placement never joins a team by accident.
+        BlockPos above = context.getClickedPos().above();
+        if (!level.getBlockState(above).canBeReplaced(context)) {
+            player.sendSystemMessage(Component.translatable("message.castleflag.no_space_above")
+                    .withStyle(ChatFormatting.RED));
             return false;
         }
 

@@ -7,6 +7,7 @@
 
   "message.castleflag.flag_too_far": "Нельзя поставить флаг здесь: %s м от центра, а лимит — %s м.",
   "message.castleflag.no_free_team": "В обеих командах уже есть игроки, поэтому вступить в команду через установку флага нельзя. Попросите оператора освободить команду командой /castleflag assign.",
+  "message.castleflag.no_space_above": "Сверху недостаточно места для перекладины флага. Освободите блок над флагом.",
   "message.castleflag.team_assigned": "Вы поставили замковый флаг и вступили в %s!",
   "message.castleflag.team_assigned_broadcast": "%s вступил в команду %s!",
 

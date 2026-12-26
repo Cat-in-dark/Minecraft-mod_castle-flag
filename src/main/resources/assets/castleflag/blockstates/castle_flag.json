@@ -1,48 +1,93 @@
 {
   "variants": {
-    "facing=east,team=neutral": {
-      "model": "castleflag:block/flag_neutral"
+    "facing=east,half=lower,team=neutral": {
+      "model": "castleflag:block/flag_lower"
     },
-    "facing=south,team=neutral": {
-      "model": "castleflag:block/flag_neutral",
+    "facing=south,half=lower,team=neutral": {
+      "model": "castleflag:block/flag_lower",
       "y": 90
     },
-    "facing=west,team=neutral": {
-      "model": "castleflag:block/flag_neutral",
+    "facing=west,half=lower,team=neutral": {
+      "model": "castleflag:block/flag_lower",
       "y": 180
     },
-    "facing=north,team=neutral": {
-      "model": "castleflag:block/flag_neutral",
+    "facing=north,half=lower,team=neutral": {
+      "model": "castleflag:block/flag_lower",
       "y": 270
     },
-    "facing=east,team=team1": {
-      "model": "castleflag:block/flag_team1"
+    "facing=east,half=upper,team=neutral": {
+      "model": "castleflag:block/flag_upper_neutral"
     },
-    "facing=south,team=team1": {
-      "model": "castleflag:block/flag_team1",
+    "facing=south,half=upper,team=neutral": {
+      "model": "castleflag:block/flag_upper_neutral",
       "y": 90
     },
-    "facing=west,team=team1": {
-      "model": "castleflag:block/flag_team1",
+    "facing=west,half=upper,team=neutral": {
+      "model": "castleflag:block/flag_upper_neutral",
       "y": 180
     },
-    "facing=north,team=team1": {
-      "model": "castleflag:block/flag_team1",
+    "facing=north,half=upper,team=neutral": {
+      "model": "castleflag:block/flag_upper_neutral",
       "y": 270
     },
-    "facing=east,team=team2": {
-      "model": "castleflag:block/flag_team2"
+    "facing=east,half=lower,team=team1": {
+      "model": "castleflag:block/flag_lower"
     },
-    "facing=south,team=team2": {
-      "model": "castleflag:block/flag_team2",
+    "facing=south,half=lower,team=team1": {
+      "model": "castleflag:block/flag_lower",
       "y": 90
     },
-    "facing=west,team=team2": {
-      "model": "castleflag:block/flag_team2",
+    "facing=west,half=lower,team=team1": {
+      "model": "castleflag:block/flag_lower",
       "y": 180
     },
-    "facing=north,team=team2": {
-      "model": "castleflag:block/flag_team2",
+    "facing=north,half=lower,team=team1": {
+      "model": "castleflag:block/flag_lower",
+      "y": 270
+    },
+    "facing=east,half=upper,team=team1": {
+      "model": "castleflag:block/flag_upper_team1"
+    },
+    "facing=south,half=upper,team=team1": {
+      "model": "castleflag:block/flag_upper_team1",
+      "y": 90
+    },
+    "facing=west,half=upper,team=team1": {
+      "model": "castleflag:block/flag_upper_team1",
+      "y": 180
+    },
+    "facing=north,half=upper,team=team1": {
+      "model": "castleflag:block/flag_upper_team1",
+      "y": 270
+    },
+    "facing=east,half=lower,team=team2": {
+      "model": "castleflag:block/flag_lower"
+    },
+    "facing=south,half=lower,team=team2": {
+      "model": "castleflag:block/flag_lower",
+      "y": 90
+    },
+    "facing=west,half=lower,team=team2": {
+      "model": "castleflag:block/flag_lower",
+      "y": 180
+    },
+    "facing=north,half=lower,team=team2": {
+      "model": "castleflag:block/flag_lower",
+      "y": 270
+    },
+    "facing=east,half=upper,team=team2": {
+      "model": "castleflag:block/flag_upper_team2"
+    },
+    "facing=south,half=upper,team=team2": {
+      "model": "castleflag:block/flag_upper_team2",
+      "y": 90
+    },
+    "facing=west,half=upper,team=team2": {
+      "model": "castleflag:block/flag_upper_team2",
+      "y": 180
+    },
+    "facing=north,half=upper,team=team2": {
+      "model": "castleflag:block/flag_upper_team2",
       "y": 270
     }
   }

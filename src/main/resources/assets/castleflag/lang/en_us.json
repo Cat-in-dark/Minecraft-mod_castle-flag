@@ -7,6 +7,7 @@
 
   "message.castleflag.flag_too_far": "You cannot place a flag here: %s blocks from the center, but the limit is %s blocks.",
   "message.castleflag.no_free_team": "Both teams already have members, so you cannot join a team by placing a flag. Ask an operator to clear a team with /castleflag assign.",
+  "message.castleflag.no_space_above": "There is no room above for the flag's crossbar. Free the block above first.",
   "message.castleflag.team_assigned": "You placed a castle flag and joined %s!",
   "message.castleflag.team_assigned_broadcast": "%s joined %s!",
 

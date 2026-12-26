@@ -20,6 +20,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -55,7 +56,8 @@ public class CastleFlagBlockEntity extends BlockEntity {
     @Override
     public void setLevel(Level level) {
         super.setLevel(level);
-        if (level instanceof ServerLevel serverLevel) {
+        // Only the lower half anchors the territory; the upper half's block entity stays inert.
+        if (level instanceof ServerLevel serverLevel && isLowerHalf()) {
             TeamService.registerFlagAnchor(serverLevel, this.getBlockPos());
             // Deferred: setLevel runs while chunks load; the packet goes out at end of tick.
             ModNetwork.requestSync();
@@ -65,11 +67,15 @@ public class CastleFlagBlockEntity extends BlockEntity {
     @Override
     public void setRemoved() {
         super.setRemoved();
-        if (this.level instanceof ServerLevel serverLevel) {
+        if (this.level instanceof ServerLevel serverLevel && isLowerHalf()) {
             TeamService.unregisterFlagAnchor(serverLevel, this.getBlockPos());
             // Deferred to end of tick, same as in setLevel.
             ModNetwork.requestSync();
         }
+    }
+
+    private boolean isLowerHalf() {
+        return this.getBlockState().getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.LOWER;
     }
 
     public double captureProgress() {
