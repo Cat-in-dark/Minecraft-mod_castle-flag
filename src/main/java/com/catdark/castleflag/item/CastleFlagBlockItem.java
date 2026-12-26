@@ -80,9 +80,21 @@ public class CastleFlagBlockItem extends BlockItem {
         }
 
         TeamService.PlacementDecision decision = TeamService.resolvePlacement(data, player.getUUID());
+
+        // Tier tree: the position decides the tier/parent (or rejects the placement).
+        TeamService.TierPlacement tier = TeamService.resolveTierPlacement(
+                data, level, context.getClickedPos(), decision.team());
+        if (!tier.allowed()) {
+            TeamService.sendTierBlockedMessage(player, tier, data);
+            return false;
+        }
+
         BlockState corrected = state.setValue(CastleFlagBlock.TEAM, decision.team());
 
         boolean placed = super.placeBlock(context, corrected);
+        if (placed) {
+            TeamService.registerPlacedFlag(level, context.getClickedPos(), decision.team(), tier);
+        }
         if (placed && decision.newlyAssigned()) {
             TeamService.assignFromFlagPlacement(player, decision.team());
         }

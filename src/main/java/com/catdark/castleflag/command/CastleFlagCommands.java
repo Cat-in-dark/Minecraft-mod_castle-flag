@@ -116,6 +116,24 @@ public final class CastleFlagCommands {
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> setCaptureHeight(context.getSource(),
                                                 DoubleArgumentType.getDouble(context, "height")))))
+                        .then(Commands.literal("tierMinRadius")
+                                .executes(context -> showTierMinRadius(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetTierMinRadius(context.getSource())))
+                                .then(Commands.argument("minRadius", DoubleArgumentType.doubleArg(0.5D, 1000.0D))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setTierMinRadius(context.getSource(),
+                                                DoubleArgumentType.getDouble(context, "minRadius")))))
+                        .then(Commands.literal("tierMaxRadius")
+                                .executes(context -> showTierMaxRadius(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetTierMaxRadius(context.getSource())))
+                                .then(Commands.argument("maxRadius", DoubleArgumentType.doubleArg(0.5D, 1000.0D))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setTierMaxRadius(context.getSource(),
+                                                DoubleArgumentType.getDouble(context, "maxRadius")))))
                         .then(Commands.literal("flagAreaRadius")
                                 .executes(context -> showFlagAreaRadius(context.getSource()))
                                 .then(Commands.literal("reset")
@@ -347,6 +365,10 @@ public final class CastleFlagCommands {
                 TeamService.describeCaptureRadius(TeamService.effectiveCaptureVerticalRadius(data))), true);
         send(source, Component.translatable("commands.castleflag.config.capture_time.effective",
                 Component.literal(Integer.toString(TeamService.effectiveCaptureTimeSeconds(data)))), true);
+        send(source, Component.translatable("commands.castleflag.config.tier_min_radius.effective",
+                TeamService.describeDouble(TeamService.effectiveTierMinRadius(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.tier_max_radius.effective",
+                TeamService.describeDouble(TeamService.effectiveTierMaxRadius(data))), true);
         send(source, Component.translatable("commands.castleflag.config.flag_area_radius.effective",
                 TeamService.describeDouble(TeamService.effectiveFlagAreaRadius(data))), true);
         send(source, Component.translatable("commands.castleflag.config.flag_area_slowdown.effective",
@@ -411,6 +433,68 @@ public final class CastleFlagCommands {
         data.setCaptureVerticalRadiusOverride(-1.0D);
         send(source, Component.translatable("commands.castleflag.config.capture_height.reset_success",
                 TeamService.describeCaptureRadius(CastleFlagConfig.captureVerticalRadius())), true);
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ config flag tiers
+
+    private static int showTierMinRadius(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        double override = data.getTierMinRadiusOverride();
+        send(source, Component.translatable("commands.castleflag.config.tier_min_radius.effective",
+                TeamService.describeDouble(TeamService.effectiveTierMinRadius(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                TeamService.describeDouble(CastleFlagConfig.tierMinChildRadius())), true);
+        return 1;
+    }
+
+    private static int setTierMinRadius(CommandSourceStack source, double radius) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setTierMinRadiusOverride(radius);
+        send(source, Component.translatable("commands.castleflag.config.tier_min_radius.set_success",
+                TeamService.describeDouble(radius)), true);
+        return 1;
+    }
+
+    private static int resetTierMinRadius(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setTierMinRadiusOverride(-1.0D);
+        send(source, Component.translatable("commands.castleflag.config.tier_min_radius.reset_success",
+                TeamService.describeDouble(CastleFlagConfig.tierMinChildRadius())), true);
+        return 1;
+    }
+
+    private static int showTierMaxRadius(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        double override = data.getTierMaxRadiusOverride();
+        send(source, Component.translatable("commands.castleflag.config.tier_max_radius.effective",
+                TeamService.describeDouble(TeamService.effectiveTierMaxRadius(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                TeamService.describeDouble(CastleFlagConfig.tierMaxChildRadius())), true);
+        return 1;
+    }
+
+    private static int setTierMaxRadius(CommandSourceStack source, double radius) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setTierMaxRadiusOverride(radius);
+        send(source, Component.translatable("commands.castleflag.config.tier_max_radius.set_success",
+                TeamService.describeDouble(radius)), true);
+        return 1;
+    }
+
+    private static int resetTierMaxRadius(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setTierMaxRadiusOverride(-1.0D);
+        send(source, Component.translatable("commands.castleflag.config.tier_max_radius.reset_success",
+                TeamService.describeDouble(CastleFlagConfig.tierMaxChildRadius())), true);
         return 1;
     }
 

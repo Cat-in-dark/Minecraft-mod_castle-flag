@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import javax.annotation.Nullable;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -32,7 +33,8 @@ import java.util.List;
  * Rules (radius / time configurable in {@code flagCapture}, see config and
  * {@code /castleflag config captureRadius|captureTime}):
  * <ul>
- *   <li>an opposing team's player inside the capture zone (horizontal radius + vertical tolerance around the flag)
+ *   <li>an opposing team's player inside the capture zone (horizontal radius + vertical tolerance around the flag);
+ *       conquering (not recapturing) a flag additionally requires one of its child flags to already be held by their team
  *       captures it over the capture time — provided no player of the flag's own team is inside;</li>
  *   <li>if a player of the flag's team (or, for a neutral flag, of the other enemy team) is inside,
  *       the capture is held: progress neither grows nor shrinks;</li>
@@ -69,6 +71,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         super.setRemoved();
         if (this.level instanceof ServerLevel serverLevel && isLowerHalf()) {
             TeamService.unregisterFlagAnchor(serverLevel, this.getBlockPos());
+            TeamService.unregisterFlagAt(serverLevel, this.getBlockPos());
             // Deferred to end of tick, same as in setLevel.
             ModNetwork.requestSync();
         }
@@ -108,6 +111,19 @@ public class CastleFlagBlockEntity extends BlockEntity {
         flag.tickCapture((ServerLevel) level, pos, state);
     }
 
+    /**
+     * Tier-tree capture gate: conquering a flag your team did not place requires at least one of
+     * its child flags to currently be held by the attacking team (capture walks down the tree:
+     * tier 3 -&gt; its tier 2 -&gt; tier 1). Recapturing your own placed flag is never gated, and
+     * neither are flags without registered children (leaf flags, flags placed outside the item flow).
+     */
+    private static boolean isGateClosed(TeamData data, @Nullable TeamData.FlagRecord record, FlagTeam attacker) {
+        return record != null
+                && attacker != record.ownerTeam()
+                && TeamService.hasAnyChild(data, record.key())
+                && !TeamService.hasChildHeldBy(data, record.key(), attacker);
+    }
+
     private void tickCapture(ServerLevel level, BlockPos pos, BlockState state) {
         tickCounter++;
         if (tickCounter > 10_000_000) {
@@ -116,6 +132,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
 
         TeamData data = TeamService.getData(level);
         FlagTeam flagTeam = state.getValue(CastleFlagBlock.TEAM);
+        TeamData.FlagRecord flagRecord = TeamService.findFlagAt(data, level, pos);
         double radius = TeamService.effectiveCaptureRadius(data);
         int captureSeconds = TeamService.effectiveCaptureTimeSeconds(data);
 
@@ -167,11 +184,18 @@ public class CastleFlagBlockEntity extends BlockEntity {
                     enemy = FlagTeam.TEAM_2;
                 }
             }
-            if (!enemy.isNeutral()) {
+            if (!enemy.isNeutral() && !isGateClosed(data, flagRecord, enemy)) {
                 capturingTeam = enemy;
                 setChanged();
                 List<ServerPlayer> capturers = enemy == FlagTeam.TEAM_1 ? team1InZone : team2InZone;
                 notifyCaptureStarted(level, pos, enemy, capturers);
+            } else if (!enemy.isNeutral() && tickCounter % 20 == 0) {
+                // Tier gate closed: tell the attackers what they must take first (throttled to 1/s).
+                List<ServerPlayer> attackers = enemy == FlagTeam.TEAM_1 ? team1InZone : team2InZone;
+                for (ServerPlayer attacker : attackers) {
+                    attacker.displayClientMessage(Component.translatable(
+                            "message.castleflag.capture_blocked_hint").withStyle(ChatFormatting.RED), true);
+                }
             }
         }
 
@@ -189,8 +213,9 @@ public class CastleFlagBlockEntity extends BlockEntity {
             blockersPresent = ownPresent;
         }
 
-        boolean progressing = capturersPresent && !blockersPresent;
-        boolean held = capturersPresent && blockersPresent;
+        boolean gateClosed = isGateClosed(data, flagRecord, capturingTeam);
+        boolean progressing = capturersPresent && !blockersPresent && !gateClosed;
+        boolean held = capturersPresent && (blockersPresent || gateClosed);
         double step = (1.0D / 20.0D) / captureSeconds;
 
         if (progressing) {
@@ -220,8 +245,8 @@ public class CastleFlagBlockEntity extends BlockEntity {
         }
         wasProgressing = progressing;
 
-        if (captureProgress > 0.0D && tickCounter % 20 == 0) {
-            sendCaptureActionBars(team1InZone, team2InZone, progressing, held);
+        if ((captureProgress > 0.0D || (gateClosed && capturersPresent)) && tickCounter % 20 == 0) {
+            sendCaptureActionBars(team1InZone, team2InZone, progressing, held, gateClosed);
         }
     }
 
@@ -250,6 +275,13 @@ public class CastleFlagBlockEntity extends BlockEntity {
             level.setBlock(above, aboveState.setValue(CastleFlagBlock.TEAM, newTeam), Block.UPDATE_ALL);
         }
 
+        // Persist the flip in the tier tree (owner/tier/parent stay untouched).
+        TeamData data = TeamService.getData(level);
+        TeamData.FlagRecord record = TeamService.findFlagAt(data, level, pos);
+        if (record != null) {
+            TeamService.updateFlagTeamAt(data, level, pos, newTeam);
+        }
+
         captureProgress = 0.0D;
         capturingTeam = FlagTeam.NEUTRAL;
         wasProgressing = false;
@@ -267,6 +299,12 @@ public class CastleFlagBlockEntity extends BlockEntity {
                     "message.castleflag.capture_complete_broadcast",
                     newTeam.displayName(), pos.getX(), pos.getY(), pos.getZ()), capturers);
         }
+        // Taking the enemy's main (tier 1) flag means their kingdom has fallen.
+        if (record != null && record.tier() == 1 && newTeam != record.ownerTeam()
+                && CastleFlagConfig.broadcastCaptureEvents()) {
+            broadcastExcept(level.getServer(), Component.translatable(
+                    "message.castleflag.kingdom_fallen", record.ownerTeam().displayName()), List.of());
+        }
 
         level.playSound(null, pos, SoundEvents.PLAYER_LEVELUP, SoundSource.BLOCKS, 1.0F,
                 newTeam == FlagTeam.TEAM_1 ? 1.0F : 1.25F);
@@ -279,10 +317,13 @@ public class CastleFlagBlockEntity extends BlockEntity {
     }
 
     private void sendCaptureActionBars(List<ServerPlayer> team1InZone, List<ServerPlayer> team2InZone,
-                                       boolean progressing, boolean held) {
+                                       boolean progressing, boolean held, boolean gated) {
         String percent = Math.round(captureProgress * 100.0D) + "%";
         Component message;
-        if (progressing) {
+        if (gated) {
+            message = Component.translatable("message.castleflag.capture_blocked_hint")
+                    .withStyle(ChatFormatting.RED);
+        } else if (progressing) {
             message = Component.translatable("message.castleflag.capture_progress",
                     percent, capturingTeam.displayName()).withStyle(capturingTeam.color());
         } else if (held) {

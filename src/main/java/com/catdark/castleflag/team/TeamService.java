@@ -18,6 +18,7 @@ import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.scores.Team;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -325,6 +326,182 @@ public final class TeamService {
 
     public static Component describeCaptureRadius(double radius) {
         return Component.literal(formatCaptureRadius(radius));
+    }
+
+    // ------------------------------------------------------------------ flag tiers (kingdom tree)
+
+    /** Effective minimum distance from a parent flag for placing a next-tier flag. */
+    public static double effectiveTierMinRadius(TeamData data) {
+        double override = data.getTierMinRadiusOverride();
+        return override >= 0 ? override : CastleFlagConfig.tierMinChildRadius();
+    }
+
+    /** Effective maximum distance from a parent flag for placing a next-tier flag (never below the minimum). */
+    public static double effectiveTierMaxRadius(TeamData data) {
+        double override = data.getTierMaxRadiusOverride();
+        double value = override >= 0 ? override : CastleFlagConfig.tierMaxChildRadius();
+        return Math.max(value, effectiveTierMinRadius(data));
+    }
+
+    private static double horizontalDistance(double x1, double z1, double x2, double z2) {
+        double dx = x1 - x2;
+        double dz = z1 - z2;
+        return Math.sqrt(dx * dx + dz * dz);
+    }
+
+    /** Why a tier-tree placement may be blocked. {@link #NONE} means placement is allowed. */
+    public enum TierBlockReason {
+        NONE,
+        INTERSECTING_ZONES,
+        TOO_CLOSE_TO_PARENT,
+        PARENT_FULL,
+        ENEMY_PARENT_ZONE,
+        TEAM_HAS_MAIN_FLAG
+    }
+
+    /**
+     * Outcome of resolving which tier/parent a flag placed at a position would get.
+     *
+     * @param tier       tier of the new flag (1..3) when allowed, 0 when blocked
+     * @param parentKey  key of the parent flag, or {@code null} for a tier 1 main flag
+     * @param reason     why placement is blocked, or {@link TierBlockReason#NONE}
+     */
+    public record TierPlacement(int tier, @Nullable String parentKey, TierBlockReason reason) {
+        public boolean allowed() {
+            return reason == TierBlockReason.NONE;
+        }
+
+        public static TierPlacement blocked(TierBlockReason reason) {
+            return new TierPlacement(0, null, reason);
+        }
+    }
+
+    /** Registry key for a flag whose lower half sits at {@code pos} in {@code level}. */
+    public static String flagKey(ServerLevel level, BlockPos pos) {
+        return level.dimension().location() + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ();
+    }
+
+    /**
+     * Decides the tier (and parent) for a flag a player of {@code flagTeam} wants to place at {@code pos}:
+     * <ul>
+     *   <li>inside the child zone (within {@code maxChildRadius} of exactly one tier&lt;3 flag, at least
+     *       {@code minChildRadius} away from it, parent still has a free child slot) -&gt; next tier under that parent;</li>
+     *   <li>inside the zones of two or more flags -&gt; blocked (the parent would be ambiguous);</li>
+     *   <li>the only parent belongs to the enemy team, or is too close, or already has 2 children -&gt; blocked;</li>
+     *   <li>outside every zone -&gt; a new tier 1 main flag, unless the team already has one.</li>
+     * </ul>
+     * Distances are horizontal, measured between block centers.
+     */
+    public static TierPlacement resolveTierPlacement(TeamData data, ServerLevel level, BlockPos pos, FlagTeam flagTeam) {
+        String dimension = level.dimension().location().toString();
+        double minRadius = effectiveTierMinRadius(data);
+        double maxRadius = effectiveTierMaxRadius(data);
+        double cx = pos.getX() + 0.5D;
+        double cz = pos.getZ() + 0.5D;
+
+        TeamData.FlagRecord onlyParent = null;
+        double onlyParentDistance = 0.0D;
+        int candidates = 0;
+        for (TeamData.FlagRecord flag : data.flags()) {
+            if (!flag.dimension().equals(dimension) || flag.tier() >= 3) {
+                continue;
+            }
+            double dist = horizontalDistance(cx, cz, flag.x() + 0.5D, flag.z() + 0.5D);
+            if (dist <= maxRadius) {
+                candidates++;
+                onlyParent = flag;
+                onlyParentDistance = dist;
+            }
+        }
+
+        if (candidates >= 2) {
+            return TierPlacement.blocked(TierBlockReason.INTERSECTING_ZONES);
+        }
+        if (candidates == 1) {
+            if (onlyParent.team() != flagTeam) {
+                return TierPlacement.blocked(TierBlockReason.ENEMY_PARENT_ZONE);
+            }
+            if (onlyParentDistance < minRadius) {
+                return TierPlacement.blocked(TierBlockReason.TOO_CLOSE_TO_PARENT);
+            }
+            if (childCount(data, onlyParent.key()) >= 2) {
+                return TierPlacement.blocked(TierBlockReason.PARENT_FULL);
+            }
+            return new TierPlacement(onlyParent.tier() + 1, onlyParent.key(), TierBlockReason.NONE);
+        }
+        // Outside every zone: only a brand-new main flag fits here.
+        for (TeamData.FlagRecord flag : data.flags()) {
+            if (flag.dimension().equals(dimension) && flag.tier() == 1 && flag.ownerTeam() == flagTeam) {
+                return TierPlacement.blocked(TierBlockReason.TEAM_HAS_MAIN_FLAG);
+            }
+        }
+        return new TierPlacement(1, null, TierBlockReason.NONE);
+    }
+
+    /** Number of registered direct children of the given flag. */
+    public static int childCount(TeamData data, String parentKey) {
+        int count = 0;
+        for (TeamData.FlagRecord flag : data.flags()) {
+            if (parentKey.equals(flag.parentKey())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** Whether any direct child of the given flag is currently held by {@code team} (capture gate). */
+    public static boolean hasChildHeldBy(TeamData data, String parentKey, FlagTeam team) {
+        for (TeamData.FlagRecord flag : data.flags()) {
+            if (parentKey.equals(flag.parentKey()) && flag.team() == team) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Persists a freshly placed flag into the tier tree. */
+    public static void registerPlacedFlag(ServerLevel level, BlockPos pos, FlagTeam team, TierPlacement placement) {
+        TeamData data = getData(level);
+        data.addFlag(new TeamData.FlagRecord(
+                level.dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                placement.tier(), team, team, placement.parentKey()));
+    }
+
+    /** The registered flag at the given lower-half position, or {@code null} (e.g. flags placed via {@code /setblock}). */
+    @Nullable
+    public static TeamData.FlagRecord findFlagAt(TeamData data, ServerLevel level, BlockPos pos) {
+        return data.findFlag(flagKey(level, pos));
+    }
+
+    /** Removes the flag at the position from the tier tree (creative break, explosion, ...). */
+    public static void unregisterFlagAt(ServerLevel level, BlockPos pos) {
+        getData(level).removeFlag(flagKey(level, pos));
+    }
+
+    /** Records a capture: the given flag's current holder team flips. */
+    public static void updateFlagTeamAt(TeamData data, ServerLevel level, BlockPos pos, FlagTeam team) {
+        data.updateFlagTeam(flagKey(level, pos), team);
+    }
+
+    /** Sends the rejection message matching a blocked tier placement. */
+    public static void sendTierBlockedMessage(ServerPlayer player, TierPlacement placement, TeamData data) {
+        switch (placement.reason()) {
+            case INTERSECTING_ZONES -> player.sendSystemMessage(Component.translatable(
+                    "message.castleflag.tier_intersecting_zones").withStyle(ChatFormatting.RED));
+            case TOO_CLOSE_TO_PARENT -> player.sendSystemMessage(Component.translatable(
+                    "message.castleflag.tier_too_close",
+                    (int) Math.ceil(effectiveTierMinRadius(data))).withStyle(ChatFormatting.RED));
+            case PARENT_FULL -> player.sendSystemMessage(Component.translatable(
+                    "message.castleflag.tier_parent_full").withStyle(ChatFormatting.RED));
+            case ENEMY_PARENT_ZONE -> player.sendSystemMessage(Component.translatable(
+                    "message.castleflag.tier_enemy_zone").withStyle(ChatFormatting.RED));
+            case TEAM_HAS_MAIN_FLAG -> player.sendSystemMessage(Component.translatable(
+                    "message.castleflag.tier_team_has_main").withStyle(ChatFormatting.RED));
+            case NONE -> {
+                // placement is allowed, nothing to report
+            }
+        }
     }
 
     // ------------------------------------------------------------------ flag territory

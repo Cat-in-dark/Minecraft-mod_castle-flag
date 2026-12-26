@@ -56,6 +56,19 @@ public final class CastleFlagConfig {
                     "Can also be changed at runtime with /castleflag config captureTime <seconds>.")
             .defineInRange("flagCapture.timeSeconds", 60, 1, 3600);
 
+    public static final ForgeConfigSpec.DoubleValue TIER_MIN_CHILD_RADIUS = BUILDER
+            .comment("Minimum horizontal distance (in blocks) from a parent flag at which a next-tier flag may be placed.",
+                    "Flags form a tier tree per team: tier 1 (the main flag) -> up to 2 tier 2 children -> up to 2 tier 3",
+                    "children each. A new flag must sit within [minChildRadius, maxChildRadius] of exactly one parent",
+                    "flag (its zone must not overlap any other flag's zone). Can also be changed at runtime with",
+                    "/castleflag config tierMinRadius <value>.")
+            .defineInRange("flagTiers.minChildRadius", 20.0D, 0.5D, 1000.0D);
+
+    public static final ForgeConfigSpec.DoubleValue TIER_MAX_CHILD_RADIUS = BUILDER
+            .comment("Maximum horizontal distance (in blocks) from a parent flag at which a next-tier flag may be placed.",
+                    "See minChildRadius above. Can also be changed at runtime with /castleflag config tierMaxRadius <value>.")
+            .defineInRange("flagTiers.maxChildRadius", 60.0D, 0.5D, 1000.0D);
+
     public static final ForgeConfigSpec.BooleanValue BROADCAST_CAPTURE_EVENTS = BUILDER
             .comment("Broadcast a chat message to all online players when a flag capture starts or completes.")
             .define("broadcastCaptureEvents", true);
@@ -113,6 +126,14 @@ public final class CastleFlagConfig {
 
     public static boolean broadcastCaptureEvents() {
         return BROADCAST_CAPTURE_EVENTS.get();
+    }
+
+    public static double tierMinChildRadius() {
+        return TIER_MIN_CHILD_RADIUS.get();
+    }
+
+    public static double tierMaxChildRadius() {
+        return TIER_MAX_CHILD_RADIUS.get();
     }
 
     public static double flagAreaRadius() {

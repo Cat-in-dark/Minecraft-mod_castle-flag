@@ -51,7 +51,78 @@ public class TeamData extends SavedData {
         }
     }
 
+    /**
+     * One placed flag in the tier tree (persisted). Tier 1 is a team's main flag;
+     * tier 2 flags hang under a tier 1, tier 3 flags under a tier 2 (max 2 children each).
+     * {@code team} is the current holder (flips on capture); {@code ownerTeam} is the team
+     * that placed the flag and never changes — recapturing your own flag is always allowed,
+     * while conquering an enemy's flag is gated by its children (see TeamService).
+     */
+    public static final class FlagRecord {
+        private final String dimension;
+        private final int x;
+        private final int y;
+        private final int z;
+        private final int tier;
+        private FlagTeam team;
+        private final FlagTeam ownerTeam;
+        /** Key ({@link #key()}) of the parent flag, or {@code null} for a tier 1 main flag. */
+        @Nullable
+        private final String parentKey;
+
+        FlagRecord(String dimension, int x, int y, int z, int tier, FlagTeam team, FlagTeam ownerTeam,
+                   @Nullable String parentKey) {
+            this.dimension = dimension;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.tier = tier;
+            this.team = team;
+            this.ownerTeam = ownerTeam;
+            this.parentKey = parentKey;
+        }
+
+        public String dimension() {
+            return dimension;
+        }
+
+        public int x() {
+            return x;
+        }
+
+        public int y() {
+            return y;
+        }
+
+        public int z() {
+            return z;
+        }
+
+        public int tier() {
+            return tier;
+        }
+
+        public FlagTeam team() {
+            return team;
+        }
+
+        public FlagTeam ownerTeam() {
+            return ownerTeam;
+        }
+
+        @Nullable
+        public String parentKey() {
+            return parentKey;
+        }
+
+        /** Unique flag key: dimension + lower-half position. */
+        public String key() {
+            return dimension + "|" + x + "|" + y + "|" + z;
+        }
+    }
+
     private final Map<UUID, PlayerRecord> records = new HashMap<>();
+    private final List<FlagRecord> flags = new ArrayList<>();
 
     /**
      * Runtime distance-limit override set through {@code /castleflag config}.
@@ -74,6 +145,12 @@ public class TeamData extends SavedData {
 
     /** Runtime enemy block-break slowdown override (0..1), or {@code -1} when the config file value applies. Set via {@code /castleflag config flagAreaSlowdown}. */
     private double flagAreaSlowdownOverride = -1.0D;
+
+    /** Runtime tier child min-radius override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config tierMinRadius}. */
+    private double tierMinRadiusOverride = -1.0D;
+
+    /** Runtime tier child max-radius override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config tierMaxRadius}. */
+    private double tierMaxRadiusOverride = -1.0D;
 
     public TeamData() {
     }
@@ -124,6 +201,49 @@ public class TeamData extends SavedData {
     /** Number of players that currently have a non-neutral team. */
     public int totalAssigned() {
         return count(FlagTeam.TEAM_1) + count(FlagTeam.TEAM_2);
+    }
+
+    // ------------------------------------------------------------------ flags (tier tree)
+
+    /** All registered flags (all dimensions), as a copy safe to iterate. */
+    public List<FlagRecord> flags() {
+        return new ArrayList<>(flags);
+    }
+
+    /** The registered flag with the given key, or {@code null}. */
+    @Nullable
+    public FlagRecord findFlag(String key) {
+        for (FlagRecord flag : flags) {
+            if (flag.key().equals(key)) {
+                return flag;
+            }
+        }
+        return null;
+    }
+
+    /** Adds (or replaces, by key) a flag record. */
+    public void addFlag(FlagRecord flag) {
+        flags.removeIf(existing -> existing.key().equals(flag.key()));
+        flags.add(flag);
+        setDirty();
+    }
+
+    /** Removes the flag with the given key. Returns whether anything was removed. */
+    public boolean removeFlag(String key) {
+        boolean removed = flags.removeIf(flag -> flag.key().equals(key));
+        if (removed) {
+            setDirty();
+        }
+        return removed;
+    }
+
+    /** Updates the current holder team of a registered flag (on capture). */
+    public void updateFlagTeam(String key, FlagTeam team) {
+        FlagRecord flag = findFlag(key);
+        if (flag != null && flag.team != team) {
+            flag.team = team;
+            setDirty();
+        }
     }
 
     /** Finds a known player by (case-insensitive) last known username. Used to clean up stale offline-mode entries. */
@@ -220,6 +340,26 @@ public class TeamData extends SavedData {
         setDirty();
     }
 
+    /** Runtime tier child min-radius override in blocks, or {@code -1} when the config file value applies. */
+    public double getTierMinRadiusOverride() {
+        return tierMinRadiusOverride;
+    }
+
+    public void setTierMinRadiusOverride(double override) {
+        this.tierMinRadiusOverride = override;
+        setDirty();
+    }
+
+    /** Runtime tier child max-radius override in blocks, or {@code -1} when the config file value applies. */
+    public double getTierMaxRadiusOverride() {
+        return tierMaxRadiusOverride;
+    }
+
+    public void setTierMaxRadiusOverride(double override) {
+        this.tierMaxRadiusOverride = override;
+        setDirty();
+    }
+
     /** Runtime capture-time override in seconds, or {@code -1} when the config file value applies. */
     public int getCaptureTimeOverride() {
         return captureTimeOverride;
@@ -252,6 +392,11 @@ public class TeamData extends SavedData {
 
     // ------------------------------------------------------------------ persistence
 
+    @Nullable
+    private static String emptyToNull(String value) {
+        return value == null || value.isEmpty() ? null : value;
+    }
+
     public static TeamData load(CompoundTag tag) {
         TeamData data = new TeamData();
         if (tag.contains("distanceOverride")) {
@@ -271,6 +416,28 @@ public class TeamData extends SavedData {
         }
         if (tag.contains("flagAreaSlowdownOverride")) {
             data.flagAreaSlowdownOverride = tag.getDouble("flagAreaSlowdownOverride");
+        }
+        if (tag.contains("tierMinRadiusOverride")) {
+            data.tierMinRadiusOverride = tag.getDouble("tierMinRadiusOverride");
+        }
+        if (tag.contains("tierMaxRadiusOverride")) {
+            data.tierMaxRadiusOverride = tag.getDouble("tierMaxRadiusOverride");
+        }
+        if (tag.contains("flags")) {
+            for (Tag element : tag.getList("flags", Tag.TAG_COMPOUND)) {
+                if (!(element instanceof CompoundTag flagTag)) {
+                    continue;
+                }
+                data.flags.add(new FlagRecord(
+                        flagTag.getString("dim"),
+                        flagTag.getInt("x"),
+                        flagTag.getInt("y"),
+                        flagTag.getInt("z"),
+                        flagTag.getInt("tier"),
+                        FlagTeam.bySerializedName(flagTag.getString("team")),
+                        FlagTeam.bySerializedName(flagTag.getString("ownerTeam")),
+                        emptyToNull(flagTag.getString("parent"))));
+            }
         }
         ListTag players = tag.getList("players", Tag.TAG_COMPOUND);
         for (Tag element : players) {
@@ -303,6 +470,22 @@ public class TeamData extends SavedData {
         tag.putInt("captureTimeOverride", captureTimeOverride);
         tag.putDouble("flagAreaRadiusOverride", flagAreaRadiusOverride);
         tag.putDouble("flagAreaSlowdownOverride", flagAreaSlowdownOverride);
+        tag.putDouble("tierMinRadiusOverride", tierMinRadiusOverride);
+        tag.putDouble("tierMaxRadiusOverride", tierMaxRadiusOverride);
+        ListTag flagTags = new ListTag();
+        for (FlagRecord flag : flags) {
+            CompoundTag flagTag = new CompoundTag();
+            flagTag.putString("dim", flag.dimension);
+            flagTag.putInt("x", flag.x);
+            flagTag.putInt("y", flag.y);
+            flagTag.putInt("z", flag.z);
+            flagTag.putInt("tier", flag.tier);
+            flagTag.putString("team", flag.team.getSerializedName());
+            flagTag.putString("ownerTeam", flag.ownerTeam.getSerializedName());
+            flagTag.putString("parent", flag.parentKey == null ? "" : flag.parentKey);
+            flagTags.add(flagTag);
+        }
+        tag.put("flags", flagTags);
         ListTag players = new ListTag();
         for (Map.Entry<UUID, PlayerRecord> entry : records.entrySet()) {
             CompoundTag playerTag = new CompoundTag();

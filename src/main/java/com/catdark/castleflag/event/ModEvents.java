@@ -4,6 +4,7 @@ import com.catdark.castleflag.CastleFlagMod;
 import com.catdark.castleflag.block.CastleFlagBlock;
 import com.catdark.castleflag.network.ClientTerritoryCache;
 import com.catdark.castleflag.network.ModNetwork;
+import com.catdark.castleflag.team.FlagTeam;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
 import net.minecraft.ChatFormatting;
@@ -13,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
@@ -63,6 +65,22 @@ public final class ModEvents {
         if (blocked != TeamService.BlockReason.NONE) {
             event.setCanceled(true);
             TeamService.sendBlockedMessage(player, blocked, event.getPos(), data);
+            return;
+        }
+        // Tier-tree safety net (mirrors CastleFlagBlockItem; registration is idempotent by flag key).
+        // Only the lower half carries the tree record; neutral bypass placements keep legacy behaviour.
+        if (event.getPlacedBlock().getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.LOWER) {
+            FlagTeam placedTeam = event.getPlacedBlock().getValue(CastleFlagBlock.TEAM);
+            if (!placedTeam.isNeutral()) {
+                TeamService.TierPlacement tier = TeamService.resolveTierPlacement(
+                        data, level, event.getPos(), placedTeam);
+                if (!tier.allowed()) {
+                    event.setCanceled(true);
+                    TeamService.sendTierBlockedMessage(player, tier, data);
+                    return;
+                }
+                TeamService.registerPlacedFlag(level, event.getPos(), placedTeam, tier);
+            }
         }
     }
 
