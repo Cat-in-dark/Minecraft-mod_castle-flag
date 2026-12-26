@@ -90,5 +90,6 @@
   "commands.castleflag.config.flag_area_slowdown.set_success": "Замедление разрушения блоков врагом теперь: %s. Применено сразу.",
   "commands.castleflag.config.flag_area_slowdown.reset_success": "Командное замедление сброшено. Теперь действует конфиг: %s",
 
-  "message.castleflag.storage_interact_blocked": "Нельзя открывать хранилища на территории чужой команды."
+  "message.castleflag.storage_interact_blocked": "Нельзя открывать хранилища на территории чужой команды.",
+  "message.castleflag.territory_no_build": "Нельзя строить на территории чужой команды."
 }

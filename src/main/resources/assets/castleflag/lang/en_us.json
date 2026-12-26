@@ -90,5 +90,6 @@
   "commands.castleflag.config.flag_area_slowdown.set_success": "Enemy block-break slowdown set to %s. Applies immediately, no restart needed.",
   "commands.castleflag.config.flag_area_slowdown.reset_success": "Command override cleared. Enemy block-break slowdown now comes from the config file: %s",
 
-  "message.castleflag.storage_interact_blocked": "You cannot open storage blocks in the enemy team's territory."
+  "message.castleflag.storage_interact_blocked": "You cannot open storage blocks in the enemy team's territory.",
+  "message.castleflag.territory_no_build": "You cannot build in the enemy team's territory."
 }

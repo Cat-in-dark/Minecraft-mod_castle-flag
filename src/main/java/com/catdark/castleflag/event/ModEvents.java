@@ -13,6 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -54,6 +55,24 @@ public final class ModEvents {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
+        if (!(player.level() instanceof ServerLevel level)) {
+            return;
+        }
+        TeamData data = TeamService.getData(level);
+
+        // Territory build block: the opposing team cannot place anything (blocks, torches,
+        // fluids, even flags) inside a flag's territory. Checked by target position and for
+        // every placed block; neutral players are exempt, mirroring the break/storage rules.
+        // The client twin in onRightClickBlock cancels block-item placements before the
+        // packet is sent, so no ghost block flickers.
+        if (TeamService.isInEnemyFlagTerritory(player, data,
+                event.getPos().getX() + 0.5D, event.getPos().getZ() + 0.5D)) {
+            event.setCanceled(true);
+            player.sendSystemMessage(Component.translatable("message.castleflag.territory_no_build")
+                    .withStyle(ChatFormatting.RED));
+            return;
+        }
+
         if (!(event.getPlacedBlock().getBlock() instanceof CastleFlagBlock)) {
             return;
         }
@@ -62,10 +81,6 @@ public final class ModEvents {
         if (event.getPlacedBlock().getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.UPPER) {
             return;
         }
-        if (!(player.level() instanceof ServerLevel level)) {
-            return;
-        }
-        TeamData data = TeamService.getData(level);
 
         // Tier resolution first (non-neutral placements; mirrors CastleFlagBlockItem):
         // a founding (tier 1) flag is exempt from the origin-distance limit, so the tier must
@@ -188,6 +203,18 @@ public final class ModEvents {
     /** Opposing-team players cannot open storage blocks (anything exposing an item handler) inside a flag's territory. */
     @SubscribeEvent
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        // Client prediction guard for the territory build block: with a block item in hand,
+        // cancel before the placement packet is even sent (the server enforces the same rule
+        // in onEntityPlace). Without this the client would show a ghost block until the
+        // server correction arrives. Like the LeftClickBlock guard, this stays silent.
+        if (event.getEntity() != null && event.getEntity().level().isClientSide()) {
+            if (event.getItemStack().getItem() instanceof BlockItem
+                    && TeamService.isInEnemyFlagTerritoryClient(event.getEntity(),
+                            event.getPos().getX() + 0.5D, event.getPos().getZ() + 0.5D)) {
+                event.setCanceled(true);
+            }
+            return;
+        }
         if (!(event.getEntity() instanceof ServerPlayer player)
                 || !(player.level() instanceof ServerLevel level)) {
             return;
