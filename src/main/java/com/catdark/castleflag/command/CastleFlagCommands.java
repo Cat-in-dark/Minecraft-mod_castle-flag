@@ -262,6 +262,7 @@ public final class CastleFlagCommands {
                     + " dim=" + flag.dimension()
                     + " parent=" + (flag.parentKey() == null ? "-" : flag.parentKey())
                     + " children=" + TeamService.childCount(data, flag.key())
+                    + " sealed=" + flag.sealed()
                     + " block=" + TeamService.flagBlockStatus(flag, server)).withStyle(ChatFormatting.GRAY), false);
         }
         return flags.size();

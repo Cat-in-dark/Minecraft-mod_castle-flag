@@ -69,9 +69,14 @@ public class TeamData extends SavedData {
         /** Key ({@link #key()}) of the parent flag, or {@code null} for a tier 1 main flag. */
         @Nullable
         private final String parentKey;
+        /**
+         * Set when the founding team's kingdom fell (its tier 1 flag was taken): the flag is
+         * irrevocably the conqueror's and the founding team can never recapture it.
+         */
+        private boolean sealed;
 
         FlagRecord(String dimension, int x, int y, int z, int tier, FlagTeam team, FlagTeam ownerTeam,
-                   @Nullable String parentKey) {
+                   @Nullable String parentKey, boolean sealed) {
             this.dimension = dimension;
             this.x = x;
             this.y = y;
@@ -80,6 +85,7 @@ public class TeamData extends SavedData {
             this.team = team;
             this.ownerTeam = ownerTeam;
             this.parentKey = parentKey;
+            this.sealed = sealed;
         }
 
         public String dimension() {
@@ -113,6 +119,11 @@ public class TeamData extends SavedData {
         @Nullable
         public String parentKey() {
             return parentKey;
+        }
+
+        /** Whether this flag was irrevocably lost with its kingdom's fall (see field doc). */
+        public boolean sealed() {
+            return sealed;
         }
 
         /** Unique flag key: dimension + lower-half position. */
@@ -242,6 +253,15 @@ public class TeamData extends SavedData {
         FlagRecord flag = findFlag(key);
         if (flag != null && flag.team != team) {
             flag.team = team;
+            setDirty();
+        }
+    }
+
+    /** Marks a flag irrevocably lost with its kingdom: the founding team can never recapture it. */
+    public void markSealed(String key) {
+        FlagRecord flag = findFlag(key);
+        if (flag != null && !flag.sealed) {
+            flag.sealed = true;
             setDirty();
         }
     }
@@ -436,7 +456,8 @@ public class TeamData extends SavedData {
                         flagTag.getInt("tier"),
                         FlagTeam.bySerializedName(flagTag.getString("team")),
                         FlagTeam.bySerializedName(flagTag.getString("ownerTeam")),
-                        emptyToNull(flagTag.getString("parent"))));
+                        emptyToNull(flagTag.getString("parent")),
+                        flagTag.getBoolean("sealed")));
             }
         }
         ListTag players = tag.getList("players", Tag.TAG_COMPOUND);
@@ -483,6 +504,7 @@ public class TeamData extends SavedData {
             flagTag.putString("team", flag.team.getSerializedName());
             flagTag.putString("ownerTeam", flag.ownerTeam.getSerializedName());
             flagTag.putString("parent", flag.parentKey == null ? "" : flag.parentKey);
+            flagTag.putBoolean("sealed", flag.sealed);
             flagTags.add(flagTag);
         }
         tag.put("flags", flagTags);

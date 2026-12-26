@@ -114,14 +114,30 @@ public class CastleFlagBlockEntity extends BlockEntity {
     /**
      * Tier-tree capture gate: conquering a flag your team did not place requires at least one of
      * its child flags to currently be held by the attacking team (capture walks down the tree:
-     * tier 3 -&gt; its tier 2 -&gt; tier 1). Recapturing your own placed flag is never gated, and
-     * neither are flags without registered children (leaf flags, flags placed outside the item flow).
+     * tier 3 -&gt; its tier 2 -&gt; tier 1). Recapturing your own placed flag is never gated - except
+     * for flags sealed by their kingdom's fall, which the founding team can never take back.
+     * Flags without registered children (leaf flags, flags placed outside the item flow) are
+     * never gated either.
      */
     private static boolean isGateClosed(TeamData data, @Nullable TeamData.FlagRecord record, FlagTeam attacker) {
-        return record != null
-                && attacker != record.ownerTeam()
+        if (record == null) {
+            return false;
+        }
+        if (record.sealed() && attacker == record.ownerTeam()) {
+            return true; // the kingdom fell: this flag is gone for its founding team for good
+        }
+        return attacker != record.ownerTeam()
                 && TeamService.hasAnyChild(data, record.key())
                 && !TeamService.hasChildHeldBy(data, record.key(), attacker);
+    }
+
+    /** Action-bar hint for a blocked capture: fallen-kingdom flags need a different explanation than the child gate. */
+    private static Component captureBlockedMessage(@Nullable TeamData.FlagRecord record, FlagTeam attacker) {
+        if (record != null && record.sealed() && attacker == record.ownerTeam()) {
+            return Component.translatable("message.castleflag.capture_kingdom_fallen")
+                    .withStyle(ChatFormatting.RED);
+        }
+        return Component.translatable("message.castleflag.capture_blocked_hint").withStyle(ChatFormatting.RED);
     }
 
     private void tickCapture(ServerLevel level, BlockPos pos, BlockState state) {
@@ -216,9 +232,9 @@ public class CastleFlagBlockEntity extends BlockEntity {
             } else if (!enemy.isNeutral() && tickCounter % 20 == 0) {
                 // Tier gate closed: tell the attackers what they must take first (throttled to 1/s).
                 List<ServerPlayer> attackers = enemy == FlagTeam.TEAM_1 ? team1InZone : team2InZone;
+                Component hint = captureBlockedMessage(flagRecord, enemy);
                 for (ServerPlayer attacker : attackers) {
-                    attacker.displayClientMessage(Component.translatable(
-                            "message.castleflag.capture_blocked_hint").withStyle(ChatFormatting.RED), true);
+                    attacker.displayClientMessage(hint, true);
                 }
             }
         }
@@ -270,7 +286,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         wasProgressing = progressing;
 
         if ((captureProgress > 0.0D || (gateClosed && capturersPresent)) && tickCounter % 20 == 0) {
-            sendCaptureActionBars(team1InZone, team2InZone, progressing, held, gateClosed);
+            sendCaptureActionBars(team1InZone, team2InZone, progressing, held, gateClosed, flagRecord);
         }
     }
 
@@ -349,12 +365,12 @@ public class CastleFlagBlockEntity extends BlockEntity {
     }
 
     private void sendCaptureActionBars(List<ServerPlayer> team1InZone, List<ServerPlayer> team2InZone,
-                                       boolean progressing, boolean held, boolean gated) {
+                                       boolean progressing, boolean held, boolean gated,
+                                       @Nullable TeamData.FlagRecord flagRecord) {
         String percent = Math.round(captureProgress * 100.0D) + "%";
         Component message;
         if (gated) {
-            message = Component.translatable("message.castleflag.capture_blocked_hint")
-                    .withStyle(ChatFormatting.RED);
+            message = captureBlockedMessage(flagRecord, capturingTeam);
         } else if (progressing) {
             message = Component.translatable("message.castleflag.capture_progress",
                     percent, capturingTeam.displayName()).withStyle(capturingTeam.color());

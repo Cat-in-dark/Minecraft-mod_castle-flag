@@ -562,7 +562,7 @@ public final class TeamService {
         data.addFlag(new TeamData.FlagRecord(
                 level.dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
-                placement.tier(), team, team, placement.parentKey()));
+                placement.tier(), team, team, placement.parentKey(), false));
     }
 
     /** The registered flag at the given lower-half position, or {@code null} (e.g. flags placed via {@code /setblock}). */
@@ -587,14 +587,21 @@ public final class TeamService {
      * for all of them; blocks flip immediately where their chunk is loaded and are left to the
      * block-entity reconciliation (record team wins over block state) elsewhere, so a distant
      * capture never force-loads chunks. {@code exceptKey} is the flag whose capture triggered
-     * the fall (already flipped by the caller). Returns how many flags actually changed hands.
+     * the fall (already flipped by the caller). Every flag of the fallen kingdom is also sealed:
+     * its founding team can never recapture it. Returns how many flags actually changed hands.
      */
     public static int transferFallenKingdomFlags(ServerLevel level, FlagTeam fallenOwner, FlagTeam newTeam,
                                                   String exceptKey) {
         TeamData data = getData(level);
         int flipped = 0;
         for (TeamData.FlagRecord flag : data.flags()) {
-            if (flag.ownerTeam() != fallenOwner || flag.key().equals(exceptKey) || flag.team() == newTeam) {
+            if (flag.ownerTeam() != fallenOwner) {
+                continue;
+            }
+            // The fall is final for every flag this kingdom founded - including the main flag
+            // itself and flags the attacker already held: the loser can never take them back.
+            data.markSealed(flag.key());
+            if (flag.key().equals(exceptKey) || flag.team() == newTeam) {
                 continue;
             }
             data.updateFlagTeam(flag.key(), newTeam);
