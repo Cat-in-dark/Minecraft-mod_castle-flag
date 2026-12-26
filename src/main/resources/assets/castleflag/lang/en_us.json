@@ -49,6 +49,9 @@
   "commands.castleflag.config.capture_radius.effective": "Capture radius: %s blocks",
   "commands.castleflag.config.capture_radius.set_success": "Capture radius set to %s blocks. Applies immediately, no restart needed.",
   "commands.castleflag.config.capture_radius.reset_success": "Command override cleared. Capture radius now comes from the config file: %s blocks",
+  "commands.castleflag.config.capture_height.effective": "Capture height tolerance: ±%s blocks",
+  "commands.castleflag.config.capture_height.set_success": "Capture height tolerance set to ±%s blocks. Applies immediately, no restart needed.",
+  "commands.castleflag.config.capture_height.reset_success": "Command override cleared. Capture height tolerance now comes from the config file: ±%s blocks",
 
   "commands.castleflag.config.capture_time.effective": "Capture time: %s seconds",
   "commands.castleflag.config.capture_time.set_success": "Capture time set to %s seconds. Applies immediately, no restart needed.",

@@ -107,6 +107,15 @@ public final class CastleFlagCommands {
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> setCaptureTime(context.getSource(),
                                                 IntegerArgumentType.getInteger(context, "seconds")))))
+                        .then(Commands.literal("captureHeight")
+                                .executes(context -> showCaptureHeight(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetCaptureHeight(context.getSource())))
+                                .then(Commands.argument("height", DoubleArgumentType.doubleArg(0.5D, 64.0D))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setCaptureHeight(context.getSource(),
+                                                DoubleArgumentType.getDouble(context, "height")))))
                         .then(Commands.literal("flagAreaRadius")
                                 .executes(context -> showFlagAreaRadius(context.getSource()))
                                 .then(Commands.literal("reset")
@@ -334,6 +343,8 @@ public final class CastleFlagCommands {
                 TeamService.describeLimit(TeamService.effectiveMaxDistance(data))), true);
         send(source, Component.translatable("commands.castleflag.config.capture_radius.effective",
                 TeamService.describeCaptureRadius(TeamService.effectiveCaptureRadius(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.capture_height.effective",
+                TeamService.describeCaptureRadius(TeamService.effectiveCaptureVerticalRadius(data))), true);
         send(source, Component.translatable("commands.castleflag.config.capture_time.effective",
                 Component.literal(Integer.toString(TeamService.effectiveCaptureTimeSeconds(data)))), true);
         send(source, Component.translatable("commands.castleflag.config.flag_area_radius.effective",
@@ -370,6 +381,36 @@ public final class CastleFlagCommands {
         data.setCaptureRadiusOverride(-1.0D);
         send(source, Component.translatable("commands.castleflag.config.capture_radius.reset_success",
                 TeamService.describeCaptureRadius(CastleFlagConfig.captureRadius())), true);
+        return 1;
+    }
+
+    private static int showCaptureHeight(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        double override = data.getCaptureVerticalRadiusOverride();
+        send(source, Component.translatable("commands.castleflag.config.capture_height.effective",
+                TeamService.describeCaptureRadius(TeamService.effectiveCaptureVerticalRadius(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                TeamService.describeCaptureRadius(CastleFlagConfig.captureVerticalRadius())), true);
+        return 1;
+    }
+
+    private static int setCaptureHeight(CommandSourceStack source, double height) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setCaptureVerticalRadiusOverride(height);
+        send(source, Component.translatable("commands.castleflag.config.capture_height.set_success",
+                TeamService.describeCaptureRadius(height)), true);
+        return 1;
+    }
+
+    private static int resetCaptureHeight(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setCaptureVerticalRadiusOverride(-1.0D);
+        send(source, Component.translatable("commands.castleflag.config.capture_height.reset_success",
+                TeamService.describeCaptureRadius(CastleFlagConfig.captureVerticalRadius())), true);
         return 1;
     }
 

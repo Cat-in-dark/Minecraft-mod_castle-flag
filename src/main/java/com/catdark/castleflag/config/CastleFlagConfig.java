@@ -42,6 +42,14 @@ public final class CastleFlagConfig {
                     "Can also be changed at runtime with /castleflag config captureRadius <value>.")
             .defineInRange("flagCapture.radius", 3.0D, 0.5D, 64.0D);
 
+    public static final ForgeConfigSpec.DoubleValue CAPTURE_VERTICAL_RADIUS = BUILDER
+            .comment("Vertical tolerance (in blocks) of a flag's capture zone, measured from the flag's center height.",
+                    "A player only counts as inside the capture zone when their height differs from the flag's",
+                    "center height by at most this many blocks (in addition to the horizontal radius above), so",
+                    "players high above or far below the flag cannot capture or block a capture.",
+                    "Can also be changed at runtime with /castleflag config captureHeight <value>.")
+            .defineInRange("flagCapture.verticalRadius", 3.0D, 0.5D, 64.0D);
+
     public static final ForgeConfigSpec.IntValue CAPTURE_TIME_SECONDS = BUILDER
             .comment("Seconds an opposing player must stay inside the capture zone (without any flag-team player inside)",
                     "to capture the flag. When the capturing player leaves, progress regresses at the same speed.",
@@ -93,6 +101,10 @@ public final class CastleFlagConfig {
 
     public static double captureRadius() {
         return CAPTURE_RADIUS.get();
+    }
+
+    public static double captureVerticalRadius() {
+        return CAPTURE_VERTICAL_RADIUS.get();
     }
 
     public static int captureTimeSeconds() {

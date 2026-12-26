@@ -63,6 +63,9 @@ public class TeamData extends SavedData {
     /** Runtime capture-radius override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config captureRadius}. */
     private double captureRadiusOverride = -1.0D;
 
+    /** Runtime capture vertical-tolerance override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config captureHeight}. */
+    private double captureVerticalRadiusOverride = -1.0D;
+
     /** Runtime capture-time override in seconds, or {@code -1} when the config file value applies. Set via {@code /castleflag config captureTime}. */
     private int captureTimeOverride = -1;
 
@@ -207,6 +210,16 @@ public class TeamData extends SavedData {
         setDirty();
     }
 
+    /** Runtime capture vertical-tolerance override in blocks, or {@code -1} when the config file value applies. */
+    public double getCaptureVerticalRadiusOverride() {
+        return captureVerticalRadiusOverride;
+    }
+
+    public void setCaptureVerticalRadiusOverride(double override) {
+        this.captureVerticalRadiusOverride = override;
+        setDirty();
+    }
+
     /** Runtime capture-time override in seconds, or {@code -1} when the config file value applies. */
     public int getCaptureTimeOverride() {
         return captureTimeOverride;
@@ -247,6 +260,9 @@ public class TeamData extends SavedData {
         if (tag.contains("captureRadiusOverride")) {
             data.captureRadiusOverride = tag.getDouble("captureRadiusOverride");
         }
+        if (tag.contains("captureVerticalRadiusOverride")) {
+            data.captureVerticalRadiusOverride = tag.getDouble("captureVerticalRadiusOverride");
+        }
         if (tag.contains("captureTimeOverride")) {
             data.captureTimeOverride = tag.getInt("captureTimeOverride");
         }
@@ -283,6 +299,7 @@ public class TeamData extends SavedData {
         tag.putInt("version", FORMAT_VERSION);
         tag.putInt("distanceOverride", distanceOverride);
         tag.putDouble("captureRadiusOverride", captureRadiusOverride);
+        tag.putDouble("captureVerticalRadiusOverride", captureVerticalRadiusOverride);
         tag.putInt("captureTimeOverride", captureTimeOverride);
         tag.putDouble("flagAreaRadiusOverride", flagAreaRadiusOverride);
         tag.putDouble("flagAreaSlowdownOverride", flagAreaSlowdownOverride);

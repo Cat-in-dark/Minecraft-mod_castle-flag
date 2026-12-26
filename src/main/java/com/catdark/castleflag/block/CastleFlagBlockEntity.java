@@ -32,7 +32,7 @@ import java.util.List;
  * Rules (radius / time configurable in {@code flagCapture}, see config and
  * {@code /castleflag config captureRadius|captureTime}):
  * <ul>
- *   <li>an opposing team's player inside the capture zone (horizontal radius around the flag)
+ *   <li>an opposing team's player inside the capture zone (horizontal radius + vertical tolerance around the flag)
  *       captures it over the capture time — provided no player of the flag's own team is inside;</li>
  *   <li>if a player of the flag's team (or, for a neutral flag, of the other enemy team) is inside,
  *       the capture is held: progress neither grows nor shrinks;</li>
@@ -122,6 +122,10 @@ public class CastleFlagBlockEntity extends BlockEntity {
         double centerX = pos.getX() + 0.5D;
         double centerZ = pos.getZ() + 0.5D;
         double radiusSq = radius * radius;
+        // Height check: the zone is a cylinder around the flag, not an infinite column.
+        // Players high above or deep below the flag neither capture nor block a capture.
+        double centerY = pos.getY() + 1.0D; // midpoint of the two-block flag
+        double verticalRadius = TeamService.effectiveCaptureVerticalRadius(data);
 
         List<ServerPlayer> team1InZone = new ArrayList<>();
         List<ServerPlayer> team2InZone = new ArrayList<>();
@@ -132,6 +136,9 @@ public class CastleFlagBlockEntity extends BlockEntity {
             double dx = player.getX() - centerX;
             double dz = player.getZ() - centerZ;
             if (dx * dx + dz * dz > radiusSq) {
+                continue;
+            }
+            if (Math.abs(player.getY() - centerY) > verticalRadius) {
                 continue;
             }
             FlagTeam playerTeam = data.getTeam(player.getUUID());

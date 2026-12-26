@@ -303,6 +303,12 @@ public final class TeamService {
         return override >= 0 ? override : CastleFlagConfig.captureRadius();
     }
 
+    /** Effective capture-zone vertical tolerance: a command-set override stored in world data wins over the config file. */
+    public static double effectiveCaptureVerticalRadius(TeamData data) {
+        double override = data.getCaptureVerticalRadiusOverride();
+        return override >= 0 ? override : CastleFlagConfig.captureVerticalRadius();
+    }
+
     /** Effective capture time in seconds: a command-set override stored in world data wins over the config file. */
     public static int effectiveCaptureTimeSeconds(TeamData data) {
         int override = data.getCaptureTimeOverride();

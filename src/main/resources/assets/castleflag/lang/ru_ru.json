@@ -49,6 +49,9 @@
   "commands.castleflag.config.capture_radius.effective": "Радиус захвата: %s блоков",
   "commands.castleflag.config.capture_radius.set_success": "Радиус захвата теперь: %s блоков. Применено сразу, перезапуск не нужен.",
   "commands.castleflag.config.capture_radius.reset_success": "Командный радиус захвата сброшен. Теперь действует конфиг: %s блоков",
+  "commands.castleflag.config.capture_height.effective": "Допуск захвата по высоте: ±%s блоков",
+  "commands.castleflag.config.capture_height.set_success": "Допуск захвата по высоте теперь: ±%s блоков. Применено сразу, перезапуск не нужен.",
+  "commands.castleflag.config.capture_height.reset_success": "Командный допуск по высоте сброшен. Теперь действует конфиг: ±%s блоков",
 
   "commands.castleflag.config.capture_time.effective": "Время захвата: %s секунд",
   "commands.castleflag.config.capture_time.set_success": "Время захвата теперь: %s секунд. Применено сразу, перезапуск не нужен.",
