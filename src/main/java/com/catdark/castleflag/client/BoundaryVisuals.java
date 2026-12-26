@@ -136,11 +136,11 @@ public final class BoundaryVisuals {
         RenderSystem.disableCull();
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(false);
-        // Blueprint-style: push the shader fog far away so boundaries stay visible through
-        // weather/fog. (1.20.1 has no enable/disableFog toggle; GameRenderer re-sets the
-        // real fog start/end every frame before rendering the level, so this cannot stick.)
-        RenderSystem.setShaderFogStart(100000.0F);
-        RenderSystem.setShaderFogEnd(200000.0F);
+        // NOTE: shader fog distances are deliberately NOT touched here. Pushing them out
+        // for a "blueprint through fog" look leaks into everything drawn after this stage
+        // in the same frame (clouds, particles, weather lose their fog and look broken),
+        // and RenderSystem exposes no getters to restore the level's values. Boundaries
+        // simply fade with the normal fog instead - the parts near the player stay clear.
         try {
             if (drawWall) {
                 drawPlacementWall(poseStack, camPos, level, centerX + 0.5D, centerZ + 0.5D, limit);
@@ -252,8 +252,11 @@ public final class BoundaryVisuals {
         }
         double centerX = pos.getX() + 0.5D;
         double centerZ = pos.getZ() + 0.5D;
-        double y0 = pos.getY() - 2.0D;
-        double y1 = pos.getY() + 30.0D;
+        // Three rim heights so the boundary is findable from the ground: just above the
+        // flag's base plane, at the flag's centre height (walking height), and 16 up.
+        double y0 = pos.getY() + 0.06D;
+        double yMid = pos.getY() + 1.0D;
+        double y1 = pos.getY() + 16.0D;
         int segments = (int) Math.max(64, Math.min(256, Math.ceil(2.0D * Math.PI * radius / 4.0D)));
         // faint white faces
         BufferBuilder quads = Tesselator.getInstance().getBuilder();
@@ -262,16 +265,16 @@ public final class BoundaryVisuals {
             double a0 = 2.0D * Math.PI * i / segments;
             double a1 = 2.0D * Math.PI * (i + 1) / segments;
             vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
-                    1.0F, 1.0F, 1.0F, 0.045F);
+                    1.0F, 1.0F, 1.0F, 0.07F);
             vertex(quads, poseStack, cam, centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
-                    1.0F, 1.0F, 1.0F, 0.045F);
+                    1.0F, 1.0F, 1.0F, 0.07F);
             vertex(quads, poseStack, cam, centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
-                    1.0F, 1.0F, 1.0F, 0.045F);
+                    1.0F, 1.0F, 1.0F, 0.07F);
             vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
-                    1.0F, 1.0F, 1.0F, 0.045F);
+                    1.0F, 1.0F, 1.0F, 0.07F);
         }
         BufferUploader.drawWithShader(quads.end());
-        // white rim circles (top and bottom edges of the slice)
+        // white rim circles at the base plane, the flag-centre height and the top edge
         RenderSystem.lineWidth(2.0F);
         BufferBuilder rims = Tesselator.getInstance().getBuilder();
         rims.begin(VertexFormat.Mode.LINES, DefaultVertexFormat.POSITION_COLOR);
@@ -281,23 +284,27 @@ public final class BoundaryVisuals {
             line(rims, poseStack, cam,
                     centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
                     centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
-                    1.0F, 1.0F, 1.0F, 0.75F);
+                    1.0F, 1.0F, 1.0F, 0.80F);
+            line(rims, poseStack, cam,
+                    centerX + radius * Math.cos(a0), yMid, centerZ + radius * Math.sin(a0),
+                    centerX + radius * Math.cos(a1), yMid, centerZ + radius * Math.sin(a1),
+                    1.0F, 1.0F, 1.0F, 0.90F);
             line(rims, poseStack, cam,
                     centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
                     centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
-                    1.0F, 1.0F, 1.0F, 0.75F);
+                    1.0F, 1.0F, 1.0F, 0.80F);
         }
         BufferUploader.drawWithShader(rims.end());
-        // vertical seams every 30 degrees, to give the faces a panelled "edges" feel
+        // vertical seams every 15 degrees, to give the faces a panelled "edges" feel
         RenderSystem.lineWidth(1.0F);
         BufferBuilder seams = Tesselator.getInstance().getBuilder();
         seams.begin(VertexFormat.Mode.LINES, DefaultVertexFormat.POSITION_COLOR);
-        for (int i = 0; i < 12; i++) {
-            double a = 2.0D * Math.PI * i / 12;
+        for (int i = 0; i < 24; i++) {
+            double a = 2.0D * Math.PI * i / 24;
             line(seams, poseStack, cam,
                     centerX + radius * Math.cos(a), y0, centerZ + radius * Math.sin(a),
                     centerX + radius * Math.cos(a), y1, centerZ + radius * Math.sin(a),
-                    1.0F, 1.0F, 1.0F, 0.30F);
+                    1.0F, 1.0F, 1.0F, 0.45F);
         }
         BufferUploader.drawWithShader(seams.end());
     }
