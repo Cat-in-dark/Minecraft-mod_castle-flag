@@ -110,6 +110,7 @@ public final class ModNetwork {
         return new TerritorySyncPacket(
                 TeamService.effectiveFlagAreaRadius(data),
                 TeamService.effectiveFlagAreaBlockBreakSlowdown(data),
+                TeamService.effectiveCaptureRadius(data),
                 TeamService.effectiveMaxDistance(data),
                 CastleFlagConfig.centerX(),
                 CastleFlagConfig.centerZ(),

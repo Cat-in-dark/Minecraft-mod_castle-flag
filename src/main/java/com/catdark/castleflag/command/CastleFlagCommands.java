@@ -435,6 +435,7 @@ public final class CastleFlagCommands {
     private static int setCaptureRadius(CommandSourceStack source, double radius) {
         TeamData data = TeamService.getData(source.getServer());
         data.setCaptureRadiusOverride(radius);
+        ModNetwork.requestSync(); // the always-visible capture rings follow the new radius
         send(source, Component.translatable("commands.castleflag.config.capture_radius.set_success",
                 TeamService.describeCaptureRadius(radius)), true);
         return 1;
@@ -443,6 +444,7 @@ public final class CastleFlagCommands {
     private static int resetCaptureRadius(CommandSourceStack source) {
         TeamData data = TeamService.getData(source.getServer());
         data.setCaptureRadiusOverride(-1.0D);
+        ModNetwork.requestSync(); // the always-visible capture rings follow the new radius
         send(source, Component.translatable("commands.castleflag.config.capture_radius.reset_success",
                 TeamService.describeCaptureRadius(CastleFlagConfig.captureRadius())), true);
         return 1;

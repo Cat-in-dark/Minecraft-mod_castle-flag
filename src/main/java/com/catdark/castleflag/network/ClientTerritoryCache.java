@@ -26,6 +26,7 @@ public final class ClientTerritoryCache {
     private static volatile List<Anchor> anchors = List.of();
     private static volatile double radius = -1.0D;
     private static volatile double slowdown = 0.0D;
+    private static volatile double captureRadius = -1.0D;
     private static volatile int placementLimit = -1;
     private static volatile int placementCenterX = 0;
     private static volatile int placementCenterZ = 0;
@@ -34,10 +35,12 @@ public final class ClientTerritoryCache {
     }
 
     public static synchronized void replace(List<Anchor> newAnchors, double newRadius, double newSlowdown,
+                                            double newCaptureRadius,
                                             int newPlacementLimit, int newCenterX, int newCenterZ) {
         anchors = List.copyOf(newAnchors);
         radius = newRadius;
         slowdown = newSlowdown;
+        captureRadius = newCaptureRadius;
         placementLimit = newPlacementLimit;
         placementCenterX = newCenterX;
         placementCenterZ = newCenterZ;
@@ -47,6 +50,7 @@ public final class ClientTerritoryCache {
         anchors = List.of();
         radius = -1.0D;
         slowdown = 0.0D;
+        captureRadius = -1.0D;
         placementLimit = -1;
         placementCenterX = 0;
         placementCenterZ = 0;
@@ -64,6 +68,14 @@ public final class ClientTerritoryCache {
     /** Effective enemy block-break slowdown (0..1) as synced from the server. */
     public static double slowdown() {
         return slowdown;
+    }
+
+    /**
+     * Effective capture-zone radius as synced from the server ({@code -1} when no sync has
+     * arrived yet). Drives the always-visible capture rings around every known flag.
+     */
+    public static double captureRadius() {
+        return captureRadius;
     }
 
     /**

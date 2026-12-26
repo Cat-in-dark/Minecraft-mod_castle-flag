@@ -36,8 +36,9 @@ import net.minecraftforge.fml.common.Mod;
  *       boundary itself, not a screen effect); beyond the limit the wall surrounds the
  *       player and a "wild lands" caption is shown at the top of the screen. This part is
  *       always on - a player in the wild lands has no flag screen to toggle it from.</li>
- *   <li>The capture zone of one flag: a green strip (a quarter block tall) at the flag's
- *       centre height, radius {@code captureRadius}.</li>
+ *   <li>The capture zone of every known flag: a green strip (a quarter block tall) at the
+ *       flag's centre height, radius {@code captureRadius}. Always visible to every player
+ *       (no toggle), for flags in the player's current dimension.</li>
  *   <li>The flag territory ({@code flagArea}): a translucent white cylinder slice around
  *       the flag with white rim circles and vertical seams. The territory itself is a
  *       horizontal circle with no height limit; the slice is drawn around the flag's
@@ -123,7 +124,12 @@ public final class BoundaryVisuals {
         boolean outsideLimit = limit > 0 && horizontalDistance(mc.player.getX(), mc.player.getZ(),
                 centerX + 0.5D, centerZ + 0.5D) > limit;
         boolean drawWall = limit > 0 && (toggledHere || outsideLimit);
-        if (!drawWall && !toggledHere) {
+        // Capture rings are always visible to everyone: every flag the server has synced
+        // to this client gets one, in its own dimension, with the synced effective radius.
+        double syncedCaptureRadius = ClientTerritoryCache.captureRadius();
+        boolean anyCapture = syncedCaptureRadius >= 0.0D && ClientTerritoryCache.anchors().stream()
+                .anyMatch(anchor -> anchor.dimension().equals(level.dimension().location()));
+        if (!drawWall && !toggledHere && !anyCapture) {
             return;
         }
 
@@ -145,14 +151,34 @@ public final class BoundaryVisuals {
             if (drawWall) {
                 drawPlacementWall(poseStack, camPos, level, centerX + 0.5D, centerZ + 0.5D, limit);
             }
+            if (syncedCaptureRadius >= 0.0D) {
+                for (ClientTerritoryCache.Anchor anchor : ClientTerritoryCache.anchors()) {
+                    if (!anchor.dimension().equals(level.dimension().location())) {
+                        continue;
+                    }
+                    double dx = mc.player.getX() - (anchor.pos().getX() + 0.5D);
+                    double dz = mc.player.getZ() - (anchor.pos().getZ() + 0.5D);
+                    if (dx * dx + dz * dz > 1024.0D * 1024.0D) {
+                        continue; // far beyond any render distance; would be pure fog anyway
+                    }
+                    if (!level.hasChunkAt(anchor.pos())
+                            || !(level.getBlockState(anchor.pos()).getBlock() instanceof CastleFlagBlock)) {
+                        continue; // unloaded chunk, or a stale anchor whose flag is already gone
+                    }
+                    drawCaptureRing(poseStack, camPos, anchor.pos(), syncedCaptureRadius);
+                }
+            }
             if (toggledHere) {
                 // Stop drawing for a flag that is no longer there (e.g. broken in Creative).
                 if (level.hasChunkAt(flagPos)
                         && !(level.getBlockState(flagPos).getBlock() instanceof CastleFlagBlock)) {
                     clear();
                 } else {
-                    drawCaptureRing(poseStack, camPos, flagPos, captureRadius);
                     drawFlagArea(poseStack, camPos, flagPos, flagAreaRadius);
+                    if (syncedCaptureRadius < 0.0D) {
+                        // No sync yet: fall back to the toggle snapshot for this one flag.
+                        drawCaptureRing(poseStack, camPos, flagPos, captureRadius);
+                    }
                 }
             }
         } finally {
