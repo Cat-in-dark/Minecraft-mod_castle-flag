@@ -36,6 +36,12 @@ public class FlagInfoScreen extends Screen {
         this.sealed = sealed;
     }
 
+    /** Informational only: the world keeps running while the screen is open (no singleplayer pause). */
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
     /** Entry point used by the network handler (client main thread). */
     public static void open(int tier, FlagTeam currentTeam, FlagTeam ownerTeam, boolean sealed) {
         Minecraft.getInstance().setScreen(new FlagInfoScreen(tier, currentTeam, ownerTeam, sealed));
