@@ -195,7 +195,7 @@ public final class BoundaryVisuals {
                         1.0F, 0.16F, 0.10F, alpha);
             }
         }
-        BufferUploader.end(builder);
+        BufferUploader.drawWithShader(builder.end());
     }
 
     /** Green quarter-block strip at the flag's centre height (midpoint of the two-block flag). */
@@ -224,7 +224,7 @@ public final class BoundaryVisuals {
             vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
                     0.25F, 1.0F, 0.30F, 0.30F);
         }
-        BufferUploader.end(quads);
+        BufferUploader.drawWithShader(quads.end());
         // bright top/bottom rims so the thin strip reads clearly
         RenderSystem.lineWidth(2.0F);
         BufferBuilder lines = Tesselator.getInstance().getBuilder();
@@ -241,7 +241,7 @@ public final class BoundaryVisuals {
                     centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
                     0.45F, 1.0F, 0.45F, 0.85F);
         }
-        BufferUploader.end(lines);
+        BufferUploader.drawWithShader(lines.end());
         RenderSystem.lineWidth(1.0F);
     }
 
@@ -270,7 +270,7 @@ public final class BoundaryVisuals {
             vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
                     1.0F, 1.0F, 1.0F, 0.045F);
         }
-        BufferUploader.end(quads);
+        BufferUploader.drawWithShader(quads.end());
         // white rim circles (top and bottom edges of the slice)
         RenderSystem.lineWidth(2.0F);
         BufferBuilder rims = Tesselator.getInstance().getBuilder();
@@ -287,7 +287,7 @@ public final class BoundaryVisuals {
                     centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
                     1.0F, 1.0F, 1.0F, 0.75F);
         }
-        BufferUploader.end(rims);
+        BufferUploader.drawWithShader(rims.end());
         // vertical seams every 30 degrees, to give the faces a panelled "edges" feel
         RenderSystem.lineWidth(1.0F);
         BufferBuilder seams = Tesselator.getInstance().getBuilder();
@@ -299,7 +299,7 @@ public final class BoundaryVisuals {
                     centerX + radius * Math.cos(a), y1, centerZ + radius * Math.sin(a),
                     1.0F, 1.0F, 1.0F, 0.30F);
         }
-        BufferUploader.end(seams);
+        BufferUploader.drawWithShader(seams.end());
     }
 
     private static void vertex(BufferBuilder builder, PoseStack poseStack, Vec3 cam,
