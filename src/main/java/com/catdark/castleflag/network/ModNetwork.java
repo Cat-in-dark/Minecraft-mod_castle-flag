@@ -2,7 +2,6 @@ package com.catdark.castleflag.network;
 
 import com.catdark.castleflag.CastleFlagMod;
 import com.catdark.castleflag.block.CastleFlagBlock;
-import com.catdark.castleflag.config.CastleFlagConfig;
 import com.catdark.castleflag.team.FlagTeam;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
@@ -128,8 +127,8 @@ public final class ModNetwork {
                 TeamService.effectiveFlagAreaBlockBreakSlowdown(data),
                 TeamService.effectiveCaptureRadius(data),
                 TeamService.effectiveMaxDistance(data),
-                CastleFlagConfig.centerX(),
-                CastleFlagConfig.centerZ(),
+                TeamService.effectiveCenterX(data),
+                TeamService.effectiveCenterZ(data),
                 entries);
     }
 }

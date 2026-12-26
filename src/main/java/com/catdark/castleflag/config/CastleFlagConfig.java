@@ -21,7 +21,10 @@ public final class CastleFlagConfig {
             .defineInRange("flagPlacement.maxDistanceFromOrigin", 20000, 0, 1_000_000);
 
     public static final ForgeConfigSpec.IntValue PLACEMENT_CENTER_X = BUILDER
-            .comment("X coordinate of the flag placement center. 0 is the world origin, as requested.")
+            .comment("X coordinate of the flag placement center. 0 is the world origin, as requested.",
+                    "Both coordinates together can also be changed at runtime with:",
+                    "/castleflag config center <x> <z>  (command value wins over this file)",
+                    "/castleflag config center reset      (fall back to this file)")
             .defineInRange("flagPlacement.centerX", 0, -30_000_000, 30_000_000);
 
     public static final ForgeConfigSpec.IntValue PLACEMENT_CENTER_Z = BUILDER

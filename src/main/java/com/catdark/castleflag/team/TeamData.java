@@ -211,6 +211,15 @@ public class TeamData extends SavedData {
     /** Runtime tier child max-radius override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config tierMaxRadius}. */
     private double tierMaxRadiusOverride = -1.0D;
 
+    /**
+     * Runtime placement-centre override (both coordinates, set together via
+     * {@code /castleflag config center <x> <z>}). Coordinates can be negative, so presence
+     * is tracked by the boolean instead of a sentinel value.
+     */
+    private boolean centerOverrideSet = false;
+    private int centerOverrideX = 0;
+    private int centerOverrideZ = 0;
+
     public TeamData() {
     }
 
@@ -443,6 +452,33 @@ public class TeamData extends SavedData {
         setDirty();
     }
 
+    /** Whether a runtime placement-centre override is set (see {@code /castleflag config center}). */
+    public boolean hasCenterOverride() {
+        return centerOverrideSet;
+    }
+
+    public int getCenterOverrideX() {
+        return centerOverrideX;
+    }
+
+    public int getCenterOverrideZ() {
+        return centerOverrideZ;
+    }
+
+    /** Sets both centre coordinates at once (the command changes them as a pair). */
+    public void setCenterOverride(int x, int z) {
+        this.centerOverrideX = x;
+        this.centerOverrideZ = z;
+        this.centerOverrideSet = true;
+        setDirty();
+    }
+
+    /** Drops the runtime centre override; the config file centre applies again. */
+    public void clearCenterOverride() {
+        this.centerOverrideSet = false;
+        setDirty();
+    }
+
     /** Runtime capture-time override in seconds, or {@code -1} when the config file value applies. */
     public int getCaptureTimeOverride() {
         return captureTimeOverride;
@@ -519,6 +555,11 @@ public class TeamData extends SavedData {
         if (tag.contains("tierMaxRadiusOverride")) {
             data.tierMaxRadiusOverride = tag.getDouble("tierMaxRadiusOverride");
         }
+        if (tag.contains("centerOverrideSet")) {
+            data.centerOverrideSet = tag.getBoolean("centerOverrideSet");
+            data.centerOverrideX = tag.getInt("centerOverrideX");
+            data.centerOverrideZ = tag.getInt("centerOverrideZ");
+        }
         if (tag.contains("flags")) {
             for (Tag element : tag.getList("flags", Tag.TAG_COMPOUND)) {
                 if (!(element instanceof CompoundTag flagTag)) {
@@ -576,6 +617,9 @@ public class TeamData extends SavedData {
         tag.putDouble("flagAreaSlowdownOverride", flagAreaSlowdownOverride);
         tag.putDouble("tierMinRadiusOverride", tierMinRadiusOverride);
         tag.putDouble("tierMaxRadiusOverride", tierMaxRadiusOverride);
+        tag.putBoolean("centerOverrideSet", centerOverrideSet);
+        tag.putInt("centerOverrideX", centerOverrideX);
+        tag.putInt("centerOverrideZ", centerOverrideZ);
         ListTag flagTags = new ListTag();
         for (FlagRecord flag : flags) {
             CompoundTag flagTag = new CompoundTag();

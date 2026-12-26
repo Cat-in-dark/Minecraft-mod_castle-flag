@@ -93,6 +93,17 @@ public final class CastleFlagCommands {
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> setMaxDistance(context.getSource(),
                                                 IntegerArgumentType.getInteger(context, "distance")))))
+                        .then(Commands.literal("center")
+                                .executes(context -> showCenter(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetCenter(context.getSource())))
+                                .then(Commands.argument("x", IntegerArgumentType.integer(-30_000_000, 30_000_000))
+                                        .requires(source -> source.hasPermission(2))
+                                        .then(Commands.argument("z", IntegerArgumentType.integer(-30_000_000, 30_000_000))
+                                                .executes(context -> setCenter(context.getSource(),
+                                                        IntegerArgumentType.getInteger(context, "x"),
+                                                        IntegerArgumentType.getInteger(context, "z"))))))
                         .then(Commands.literal("captureRadius")
                                 .executes(context -> showCaptureRadius(context.getSource()))
                                 .then(Commands.literal("reset")
@@ -367,9 +378,9 @@ public final class CastleFlagCommands {
         send(source, Component.translatable("commands.castleflag.config.config_value",
                 TeamService.describeLimit(configValue)), true);
         send(source, Component.translatable("commands.castleflag.config.center",
-                CastleFlagConfig.centerX(), CastleFlagConfig.centerZ()), true);
+                TeamService.effectiveCenterX(data), TeamService.effectiveCenterZ(data)), true);
         if (source.getEntity() instanceof ServerPlayer player) {
-            int distance = (int) Math.floor(TeamService.horizontalDistance(player.blockPosition()));
+            int distance = (int) Math.floor(TeamService.horizontalDistance(player.blockPosition(), data));
             send(source, Component.translatable("commands.castleflag.config.your_distance", distance), true);
         }
         return 1;
@@ -393,12 +404,46 @@ public final class CastleFlagCommands {
         return 1;
     }
 
+    // ------------------------------------------------------------------ config placement centre
+
+    private static int showCenter(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        send(source, Component.translatable("commands.castleflag.config.center.effective",
+                TeamService.effectiveCenterX(data), TeamService.effectiveCenterZ(data)), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                data.hasCenterOverride()
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.center.config_value",
+                CastleFlagConfig.centerX(), CastleFlagConfig.centerZ()), true);
+        return 1;
+    }
+
+    private static int setCenter(CommandSourceStack source, int x, int z) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setCenterOverride(x, z);
+        ModNetwork.requestSync(); // the client "wild lands" wall follows the new centre
+        send(source, Component.translatable("commands.castleflag.config.center.set_success", x, z), true);
+        return 1;
+    }
+
+    private static int resetCenter(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.clearCenterOverride();
+        ModNetwork.requestSync(); // the client "wild lands" wall follows the centre again
+        send(source, Component.translatable("commands.castleflag.config.center.reset_success",
+                CastleFlagConfig.centerX(), CastleFlagConfig.centerZ()), true);
+        return 1;
+    }
+
     // ------------------------------------------------------------------ config capture radius / time
 
     private static int showConfigSummary(CommandSourceStack source) {
         TeamData data = TeamService.getData(source.getServer());
         send(source, Component.translatable("commands.castleflag.config.effective",
                 TeamService.describeLimit(TeamService.effectiveMaxDistance(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.center.effective",
+                TeamService.effectiveCenterX(data), TeamService.effectiveCenterZ(data)), true);
         send(source, Component.translatable("commands.castleflag.config.capture_radius.effective",
                 TeamService.describeCaptureRadius(TeamService.effectiveCaptureRadius(data))), true);
         send(source, Component.translatable("commands.castleflag.config.capture_height.effective",

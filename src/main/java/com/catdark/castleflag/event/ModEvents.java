@@ -3,7 +3,6 @@ package com.catdark.castleflag.event;
 import com.catdark.castleflag.CastleFlagMod;
 import com.catdark.castleflag.block.CastleFlagBlock;
 import com.catdark.castleflag.block.CastleFlagBlockEntity;
-import com.catdark.castleflag.config.CastleFlagConfig;
 import com.catdark.castleflag.network.ClientTerritoryCache;
 import com.catdark.castleflag.network.FlagInfoPacket;
 import com.catdark.castleflag.network.JoinConfirmPacket;
@@ -172,7 +171,7 @@ public final class ModEvents {
                 TeamService.effectiveCaptureRadius(data),
                 TeamService.effectiveFlagAreaRadius(data),
                 TeamService.effectiveMaxDistance(data),
-                CastleFlagConfig.centerX(), CastleFlagConfig.centerZ()));
+                TeamService.effectiveCenterX(data), TeamService.effectiveCenterZ(data)));
     }
 
     @SubscribeEvent

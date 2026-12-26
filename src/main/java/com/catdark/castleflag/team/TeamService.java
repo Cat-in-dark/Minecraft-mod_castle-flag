@@ -231,7 +231,7 @@ public final class TeamService {
     public static void sendBlockedMessage(ServerPlayer player, BlockReason reason, BlockPos pos, TeamData data) {
         switch (reason) {
             case TOO_FAR -> player.sendSystemMessage(Component.translatable("message.castleflag.flag_too_far",
-                    (int) Math.floor(horizontalDistance(pos)),
+                    (int) Math.floor(horizontalDistance(pos, data)),
                     effectiveMaxDistance(data)).withStyle(ChatFormatting.RED));
             case NO_FREE_TEAM -> player.sendSystemMessage(Component.translatable("message.castleflag.no_free_team")
                     .withStyle(ChatFormatting.RED));
@@ -249,6 +249,16 @@ public final class TeamService {
         return override >= 0 ? override : CastleFlagConfig.maxDistanceFromOrigin();
     }
 
+    /** Effective placement-centre X: a command-set override ({@code /castleflag config center}) wins over the config file. */
+    public static int effectiveCenterX(TeamData data) {
+        return data.hasCenterOverride() ? data.getCenterOverrideX() : CastleFlagConfig.centerX();
+    }
+
+    /** Effective placement-centre Z: a command-set override ({@code /castleflag config center}) wins over the config file. */
+    public static int effectiveCenterZ(TeamData data) {
+        return data.hasCenterOverride() ? data.getCenterOverrideZ() : CastleFlagConfig.centerZ();
+    }
+
     public static boolean isWithinPlacementLimit(ServerPlayer player, BlockPos pos, TeamData data) {
         if (CastleFlagConfig.allowOperatorsBypassDistanceLimit()
                 && player.createCommandSourceStack().hasPermission(2)) {
@@ -258,16 +268,16 @@ public final class TeamService {
         if (limit <= 0) {
             return true;
         }
-        long dx = (long) pos.getX() - CastleFlagConfig.centerX();
-        long dz = (long) pos.getZ() - CastleFlagConfig.centerZ();
+        long dx = (long) pos.getX() - effectiveCenterX(data);
+        long dz = (long) pos.getZ() - effectiveCenterZ(data);
         long limitSquared = (long) limit * (long) limit;
         return dx * dx + dz * dz <= limitSquared;
     }
 
-    /** Horizontal (X/Z) distance from the configured placement centre to the given position, in blocks. */
-    public static double horizontalDistance(BlockPos pos) {
-        double dx = (double) pos.getX() - CastleFlagConfig.centerX();
-        double dz = (double) pos.getZ() - CastleFlagConfig.centerZ();
+    /** Horizontal (X/Z) distance from the effective placement centre to the given position, in blocks. */
+    public static double horizontalDistance(BlockPos pos, TeamData data) {
+        double dx = (double) pos.getX() - effectiveCenterX(data);
+        double dz = (double) pos.getZ() - effectiveCenterZ(data);
         return Math.sqrt(dx * dx + dz * dz);
     }
 
