@@ -462,8 +462,10 @@ public final class TeamService {
         double cz = pos.getZ() + 0.5D;
 
         // A placement may be resolved more than once for the same click (item + place-event
-        // safety net), and the first pass may already have registered this very flag.
-        // Never count the flag at the candidate position as its own parent/main flag.
+        // safety net), and a later pass may already see this very flag registered by an earlier
+        // one. Never count the flag at the candidate position as its own parent/main flag -
+        // and, in the parent-full check below, not as its parent's child either: counting the
+        // just-registered flag made a second child look like a full parent and undo itself.
         String selfKey = flagKey(level, pos);
 
         TeamData.FlagRecord onlyParent = null;
@@ -503,7 +505,7 @@ public final class TeamService {
             if (onlyParentDistance < minRadius) {
                 return TierPlacement.blocked(TierBlockReason.TOO_CLOSE_TO_PARENT);
             }
-            if (childCount(data, onlyParent.key()) >= 2) {
+            if (childCount(data, onlyParent.key(), selfKey) >= 2) {
                 return TierPlacement.blocked(TierBlockReason.PARENT_FULL);
             }
             return new TierPlacement(onlyParent.tier() + 1, onlyParent.key(), TierBlockReason.NONE);
@@ -520,9 +522,19 @@ public final class TeamService {
 
     /** Number of registered direct children of the given flag. */
     public static int childCount(TeamData data, String parentKey) {
+        return childCount(data, parentKey, null);
+    }
+
+    /**
+     * Number of registered direct children of the given flag, ignoring the record with key
+     * {@code excludeKey} (may be {@code null}). Placement resolution passes the candidate
+     * flag's own key: a second resolution pass (place-event safety net) runs after the item
+     * already registered the flag, and the flag must not count as its own parent's child.
+     */
+    public static int childCount(TeamData data, String parentKey, @Nullable String excludeKey) {
         int count = 0;
         for (TeamData.FlagRecord flag : data.flags()) {
-            if (parentKey.equals(flag.parentKey())) {
+            if (parentKey.equals(flag.parentKey()) && !flag.key().equals(excludeKey)) {
                 count++;
             }
         }
