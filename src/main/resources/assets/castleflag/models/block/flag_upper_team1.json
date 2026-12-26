@@ -35,8 +35,8 @@
     },
     {
       "name": "cloth",
-      "from": [9, 3, 7],
-      "to": [14, 13, 8],
+      "from": [9, 3, 7.5],
+      "to": [14, 13, 8.5],
       "faces": {
         "north": {"uv": [0, 0, 16, 16], "texture": "#cloth"},
         "south": {"uv": [0, 0, 16, 16], "texture": "#cloth"},

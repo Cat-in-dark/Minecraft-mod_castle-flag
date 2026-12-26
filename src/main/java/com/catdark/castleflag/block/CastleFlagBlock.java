@@ -62,16 +62,16 @@ public class CastleFlagBlock extends BaseEntityBlock {
     // The boxes abut each other and the pole (no overlaps), matching the model geometry.
     private static final VoxelShape UPPER_EAST = Shapes.or(POLE_COLUMN,
             Block.box(9.0D, 13.0D, 7.0D, 14.0D, 15.0D, 9.0D),
-            Block.box(9.0D, 3.0D, 7.0D, 14.0D, 13.0D, 8.0D));
+            Block.box(9.0D, 3.0D, 7.5D, 14.0D, 13.0D, 8.5D));
     private static final VoxelShape UPPER_SOUTH = Shapes.or(POLE_COLUMN,
             Block.box(7.0D, 13.0D, 9.0D, 9.0D, 15.0D, 14.0D),
-            Block.box(8.0D, 3.0D, 9.0D, 9.0D, 13.0D, 14.0D));
+            Block.box(7.5D, 3.0D, 9.0D, 8.5D, 13.0D, 14.0D));
     private static final VoxelShape UPPER_WEST = Shapes.or(POLE_COLUMN,
             Block.box(2.0D, 13.0D, 7.0D, 7.0D, 15.0D, 9.0D),
-            Block.box(2.0D, 3.0D, 8.0D, 7.0D, 13.0D, 9.0D));
+            Block.box(2.0D, 3.0D, 7.5D, 7.0D, 13.0D, 8.5D));
     private static final VoxelShape UPPER_NORTH = Shapes.or(POLE_COLUMN,
             Block.box(7.0D, 13.0D, 2.0D, 9.0D, 15.0D, 7.0D),
-            Block.box(7.0D, 3.0D, 2.0D, 8.0D, 13.0D, 7.0D));
+            Block.box(7.5D, 3.0D, 2.0D, 8.5D, 13.0D, 7.0D));
 
     public CastleFlagBlock() {
         super(Properties.of()

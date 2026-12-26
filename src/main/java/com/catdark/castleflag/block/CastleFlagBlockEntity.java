@@ -235,6 +235,13 @@ public class CastleFlagBlockEntity extends BlockEntity {
     private void completeCapture(ServerLevel level, BlockPos pos, BlockState state, List<ServerPlayer> capturers) {
         FlagTeam newTeam = capturingTeam;
         level.setBlock(pos, state.setValue(CastleFlagBlock.TEAM, newTeam), Block.UPDATE_ALL);
+        // The cloth lives on the upper half: it must flip colour together with the lower half.
+        BlockPos above = pos.above();
+        BlockState aboveState = level.getBlockState(above);
+        if (aboveState.getBlock() instanceof CastleFlagBlock
+                && aboveState.getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.UPPER) {
+            level.setBlock(above, aboveState.setValue(CastleFlagBlock.TEAM, newTeam), Block.UPDATE_ALL);
+        }
 
         captureProgress = 0.0D;
         capturingTeam = FlagTeam.NEUTRAL;
