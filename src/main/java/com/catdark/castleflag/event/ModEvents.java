@@ -3,6 +3,7 @@ package com.catdark.castleflag.event;
 import com.catdark.castleflag.CastleFlagMod;
 import com.catdark.castleflag.block.CastleFlagBlock;
 import com.catdark.castleflag.network.ClientTerritoryCache;
+import com.catdark.castleflag.network.FlagInfoPacket;
 import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.team.FlagTeam;
 import com.catdark.castleflag.team.TeamData;
@@ -12,9 +13,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -108,6 +111,42 @@ public final class ModEvents {
             TeamService.sendBlockedMessage(player, blocked, event.getPos(), data);
             return;
         }
+    }
+
+    /**
+     * Right-clicking a flag opens its info screen - but only for a player of the team that
+     * currently holds the flag (for flags without a registry record, the block-state team).
+     * Everyone else's click falls through to vanilla (nothing special happens on a flag).
+     * The interaction is cancelled when the screen opens so no block placement slips
+     * through against the flag.
+     */
+    @SubscribeEvent
+    public static void onFlagRightClick(PlayerInteractEvent.RightClickBlock event) {
+        if (event.getHand() != InteractionHand.MAIN_HAND) {
+            return;
+        }
+        if (!(event.getEntity() instanceof ServerPlayer player)
+                || !(player.level() instanceof ServerLevel level)) {
+            return;
+        }
+        BlockState state = level.getBlockState(event.getPos());
+        if (!(state.getBlock() instanceof CastleFlagBlock)) {
+            return;
+        }
+        BlockPos lowerPos = state.getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.UPPER
+                ? event.getPos().below() : event.getPos();
+        TeamData data = TeamService.getData(level);
+        FlagTeam playerTeam = data.getTeam(player.getUUID());
+        TeamData.FlagRecord record = TeamService.findFlagAt(data, level, lowerPos);
+        FlagTeam currentTeam = record != null ? record.team() : state.getValue(CastleFlagBlock.TEAM);
+        if (currentTeam.isNeutral() || playerTeam != currentTeam) {
+            return;
+        }
+        FlagTeam ownerTeam = record != null ? record.ownerTeam() : currentTeam;
+        int tier = record != null ? record.tier() : 0;
+        boolean sealed = record != null && record.sealed();
+        event.setCanceled(true);
+        ModNetwork.sendFlagInfo(player, new FlagInfoPacket(tier, currentTeam, ownerTeam, sealed));
     }
 
     @SubscribeEvent

@@ -9,17 +9,20 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * The mod's networking channel. Currently carries a single message:
+ * The mod's networking channel. Currently carries two messages:
  * {@link TerritorySyncPacket}, which keeps every client's copy of the flag-territory
- * state in sync with the authoritative server state (see {@link ClientTerritoryCache}).
+ * state in sync with the authoritative server state (see {@link ClientTerritoryCache}),
+ * and {@link FlagInfoPacket}, which opens the flag info screen on right-click.
  */
 public final class ModNetwork {
     private static final String PROTOCOL_VERSION = "1";
@@ -46,6 +49,14 @@ public final class ModNetwork {
     public static void register() {
         CHANNEL.registerMessage(0, TerritorySyncPacket.class,
                 TerritorySyncPacket::encode, TerritorySyncPacket::decode, TerritorySyncPacket::handle);
+        CHANNEL.registerMessage(1, FlagInfoPacket.class,
+                FlagInfoPacket::encode, FlagInfoPacket::decode, FlagInfoPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+    }
+
+    /** Sends one player the data for their flag info screen (right-click on an own-team flag). */
+    public static void sendFlagInfo(ServerPlayer player, FlagInfoPacket packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
 
     /**
