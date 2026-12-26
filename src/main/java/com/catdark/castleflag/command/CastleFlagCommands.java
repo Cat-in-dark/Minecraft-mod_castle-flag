@@ -33,6 +33,7 @@ import java.util.UUID;
  * <pre>
  * /castleflag                                    own team (players) / usage hint (console)
  * /castleflag list                               debug: who belongs to which team (incl. offline players)
+ * /castleflag flags                              (permission 2) debug: dump the flag registry (tier/parent/children/block status)
  * /castleflag info [player]                      team of a player + team sizes
  * /castleflag assign &lt;player&gt; &lt;team1|team2|neutral&gt;   (permission 2) force-set a team, bypassing "first free"
  * /castleflag clear &lt;player&gt;                        (permission 2) back to neutral
@@ -55,6 +56,9 @@ public final class CastleFlagCommands {
                 .executes(context -> root(context.getSource()))
                 .then(Commands.literal("list")
                         .executes(context -> list(context.getSource())))
+                .then(Commands.literal("flags")
+                        .requires(source -> source.hasPermission(2))
+                        .executes(context -> flags(context.getSource())))
                 .then(Commands.literal("info")
                         .executes(context -> info(context.getSource(), context.getSource().getPlayerOrException()))
                         .then(Commands.argument("player", EntityArgument.player())
@@ -237,6 +241,30 @@ public final class CastleFlagCommands {
                     .withStyle(ChatFormatting.GRAY), false);
         }
         return 1;
+    }
+
+    /** Debug dump of the flag registry: every record with tier, holder/owner, parent, child count and block status. */
+    private static int flags(CommandSourceStack source) {
+        MinecraftServer server = source.getServer();
+        TeamData data = TeamService.getData(server);
+        List<TeamData.FlagRecord> flags = data.flags();
+
+        send(source, Component.literal("Castle flag registry: " + flags.size() + " record(s)")
+                .withStyle(ChatFormatting.GOLD), false);
+        int index = 0;
+        for (TeamData.FlagRecord flag : flags) {
+            index++;
+            send(source, Component.literal("#" + index
+                    + " tier=" + flag.tier()
+                    + " team=" + flag.team()
+                    + " owner=" + flag.ownerTeam()
+                    + " pos=" + flag.x() + "," + flag.y() + "," + flag.z()
+                    + " dim=" + flag.dimension()
+                    + " parent=" + (flag.parentKey() == null ? "-" : flag.parentKey())
+                    + " children=" + TeamService.childCount(data, flag.key())
+                    + " block=" + TeamService.flagBlockStatus(flag, server)).withStyle(ChatFormatting.GRAY), false);
+        }
+        return flags.size();
     }
 
     private static int info(CommandSourceStack source, ServerPlayer target) {

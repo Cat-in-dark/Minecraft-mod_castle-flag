@@ -414,6 +414,31 @@ public final class TeamService {
     }
 
     /**
+     * Debug helper for {@code /castleflag flags}: {@code "ok"} if the record's flag block
+     * exists, {@code "MISSING"} if its chunk is loaded but the block is gone,
+     * {@code "unloaded"} if the chunk is not loaded, {@code "no-level"} if the dimension
+     * is not registered on this server.
+     */
+    public static String flagBlockStatus(TeamData.FlagRecord flag, MinecraftServer server) {
+        ResourceLocation location = ResourceLocation.tryParse(flag.dimension());
+        if (location == null) {
+            return "no-level";
+        }
+        ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, location));
+        if (level == null) {
+            return "no-level";
+        }
+        BlockPos pos = new BlockPos(flag.x(), flag.y(), flag.z());
+        if (!level.hasChunkAt(pos)) {
+            return "unloaded";
+        }
+        BlockState state = level.getBlockState(pos);
+        boolean ok = state.getBlock() instanceof CastleFlagBlock
+                && state.getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.LOWER;
+        return ok ? "ok" : "MISSING";
+    }
+
+    /**
      * Decides the tier (and parent) for a flag a player of {@code flagTeam} wants to place at {@code pos}:
      * <ul>
      *   <li>inside the zone of a max-tier ({@link #MAX_FLAG_TIER}) flag -&gt; blocked outright:
