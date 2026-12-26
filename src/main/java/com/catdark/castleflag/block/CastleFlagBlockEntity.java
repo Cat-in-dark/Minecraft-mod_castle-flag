@@ -71,7 +71,21 @@ public class CastleFlagBlockEntity extends BlockEntity {
         super.setRemoved();
         if (this.level instanceof ServerLevel serverLevel && isLowerHalf()) {
             TeamService.unregisterFlagAnchor(serverLevel, this.getBlockPos());
-            TeamService.unregisterFlagAt(serverLevel, this.getBlockPos());
+            // Drop the tier record only when the flag block is actually gone. setRemoved also
+            // fires when the chunk unloads / the server stops (the block is still present in
+            // chunk data then); deleting the record there wiped the whole registry whenever a
+            // world was quit and re-entered, even though every flag still stood. The hasChunkAt
+            // guard also makes sure we never force-load a chunk from this callback; a record
+            // that does leak (block replaced mid-teardown) is removed by the periodic
+            // stale-record pruning in tickCapture.
+            BlockPos pos = this.getBlockPos();
+            if (serverLevel.hasChunkAt(pos)) {
+                BlockState state = serverLevel.getBlockState(pos);
+                if (!(state.getBlock() instanceof CastleFlagBlock)
+                        || state.getValue(CastleFlagBlock.HALF) != DoubleBlockHalf.LOWER) {
+                    TeamService.unregisterFlagAt(serverLevel, pos);
+                }
+            }
             // Deferred to end of tick, same as in setLevel.
             ModNetwork.requestSync();
         }

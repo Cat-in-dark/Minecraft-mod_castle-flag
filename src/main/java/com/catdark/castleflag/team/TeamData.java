@@ -479,6 +479,8 @@ public class TeamData extends SavedData {
             FlagTeam team = FlagTeam.bySerializedName(playerTag.getString("team"));
             data.records.put(uuid, new PlayerRecord(name, team));
         }
+        LOGGER.info("CastleFlag: loaded team registry ({} player record(s), {} flag record(s))",
+                data.records.size(), data.flags.size());
         return data;
     }
 
