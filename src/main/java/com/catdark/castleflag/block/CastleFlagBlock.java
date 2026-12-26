@@ -57,21 +57,21 @@ public class CastleFlagBlock extends BaseEntityBlock {
             Block.box(5.0D, 0.0D, 5.0D, 11.0D, 2.0D, 11.0D));
 
     private static final VoxelShape POLE_COLUMN = Block.box(7.0D, 0.0D, 7.0D, 9.0D, 16.0D, 9.0D);
-    private static final VoxelShape FINIAL = Block.box(6.0D, 15.0D, 6.0D, 10.0D, 16.0D, 10.0D);
 
-    // Upper-half clickable outlines per facing: pole + finial + crossbar arm + hanging cloth.
-    private static final VoxelShape UPPER_EAST = Shapes.or(POLE_COLUMN, FINIAL,
-            Block.box(7.0D, 14.0D, 7.0D, 15.0D, 16.0D, 9.0D),
-            Block.box(9.0D, 4.0D, 7.0D, 15.0D, 14.0D, 8.0D));
-    private static final VoxelShape UPPER_SOUTH = Shapes.or(POLE_COLUMN, FINIAL,
-            Block.box(7.0D, 14.0D, 7.0D, 9.0D, 16.0D, 15.0D),
-            Block.box(8.0D, 4.0D, 9.0D, 9.0D, 14.0D, 15.0D));
-    private static final VoxelShape UPPER_WEST = Shapes.or(POLE_COLUMN, FINIAL,
-            Block.box(1.0D, 14.0D, 7.0D, 9.0D, 16.0D, 9.0D),
-            Block.box(1.0D, 4.0D, 8.0D, 7.0D, 14.0D, 9.0D));
-    private static final VoxelShape UPPER_NORTH = Shapes.or(POLE_COLUMN, FINIAL,
-            Block.box(7.0D, 14.0D, 1.0D, 9.0D, 16.0D, 9.0D),
-            Block.box(7.0D, 4.0D, 1.0D, 8.0D, 14.0D, 7.0D));
+    // Upper-half clickable outlines per facing: pole + crossbar arm + hanging cloth.
+    // The boxes abut each other and the pole (no overlaps), matching the model geometry.
+    private static final VoxelShape UPPER_EAST = Shapes.or(POLE_COLUMN,
+            Block.box(9.0D, 13.0D, 7.0D, 14.0D, 15.0D, 9.0D),
+            Block.box(9.0D, 3.0D, 7.0D, 14.0D, 13.0D, 8.0D));
+    private static final VoxelShape UPPER_SOUTH = Shapes.or(POLE_COLUMN,
+            Block.box(7.0D, 13.0D, 9.0D, 9.0D, 15.0D, 14.0D),
+            Block.box(8.0D, 3.0D, 9.0D, 9.0D, 13.0D, 14.0D));
+    private static final VoxelShape UPPER_WEST = Shapes.or(POLE_COLUMN,
+            Block.box(2.0D, 13.0D, 7.0D, 7.0D, 15.0D, 9.0D),
+            Block.box(2.0D, 3.0D, 8.0D, 7.0D, 13.0D, 9.0D));
+    private static final VoxelShape UPPER_NORTH = Shapes.or(POLE_COLUMN,
+            Block.box(7.0D, 13.0D, 2.0D, 9.0D, 15.0D, 7.0D),
+            Block.box(7.0D, 3.0D, 2.0D, 8.0D, 13.0D, 7.0D));
 
     public CastleFlagBlock() {
         super(Properties.of()
