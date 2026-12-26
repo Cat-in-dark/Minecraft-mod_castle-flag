@@ -18,7 +18,7 @@ public final class CastleFlagConfig {
                     "0 = unlimited. Can also be changed at runtime with:",
                     "/castleflag config maxDistance <value>  (command value wins over this file)",
                     "/castleflag config maxDistance reset    (fall back to this file)")
-            .defineInRange("flagPlacement.maxDistanceFromOrigin", 1000, 0, 1_000_000);
+            .defineInRange("flagPlacement.maxDistanceFromOrigin", 20000, 0, 1_000_000);
 
     public static final ForgeConfigSpec.IntValue PLACEMENT_CENTER_X = BUILDER
             .comment("X coordinate of the flag placement center. 0 is the world origin, as requested.")
@@ -49,13 +49,13 @@ public final class CastleFlagConfig {
                     "center height by at most this many blocks (in addition to the horizontal radius above), so",
                     "players high above or far below the flag cannot capture or block a capture.",
                     "Can also be changed at runtime with /castleflag config captureHeight <value>.")
-            .defineInRange("flagCapture.verticalRadius", 3.0D, 0.5D, 64.0D);
+            .defineInRange("flagCapture.verticalRadius", 2.0D, 0.5D, 64.0D);
 
     public static final ForgeConfigSpec.IntValue CAPTURE_TIME_SECONDS = BUILDER
             .comment("Seconds an opposing player must stay inside the capture zone (without any flag-team player inside)",
                     "to capture the flag. When the capturing player leaves, progress regresses at the same speed.",
                     "Can also be changed at runtime with /castleflag config captureTime <seconds>.")
-            .defineInRange("flagCapture.timeSeconds", 60, 1, 3600);
+            .defineInRange("flagCapture.timeSeconds", 200, 1, 3600);
 
     public static final ForgeConfigSpec.DoubleValue TIER_MIN_CHILD_RADIUS = BUILDER
             .comment("Minimum horizontal distance (in blocks) from a parent flag at which a next-tier flag may be placed.",
@@ -63,12 +63,12 @@ public final class CastleFlagConfig {
                     "children each. A new flag must sit within [minChildRadius, maxChildRadius] of exactly one parent",
                     "flag (its zone must not overlap any other flag's zone). Can also be changed at runtime with",
                     "/castleflag config tierMinRadius <value>.")
-            .defineInRange("flagTiers.minChildRadius", 20.0D, 0.5D, 1000.0D);
+            .defineInRange("flagTiers.minChildRadius", 300.0D, 0.5D, 1000.0D);
 
     public static final ForgeConfigSpec.DoubleValue TIER_MAX_CHILD_RADIUS = BUILDER
             .comment("Maximum horizontal distance (in blocks) from a parent flag at which a next-tier flag may be placed.",
                     "See minChildRadius above. Can also be changed at runtime with /castleflag config tierMaxRadius <value>.")
-            .defineInRange("flagTiers.maxChildRadius", 60.0D, 0.5D, 1000.0D);
+            .defineInRange("flagTiers.maxChildRadius", 450.0D, 0.5D, 1000.0D);
 
     public static final ForgeConfigSpec.BooleanValue BROADCAST_CAPTURE_EVENTS = BUILDER
             .comment("Broadcast a chat message to all online players when a flag capture starts or completes.")
@@ -95,7 +95,7 @@ public final class CastleFlagConfig {
                     "goes into the nearest such player's inventory and may only be placed again within the",
                     "territory it came from (its previous flagArea, which never moves). 0 = instant relocation.",
                     "Can also be changed at runtime with /castleflag config transferTime <seconds>.")
-            .defineInRange("flagTransfer.timeSeconds", 300, 0, 3600);
+            .defineInRange("flagTransfer.timeSeconds", 600, 0, 3600);
 
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
