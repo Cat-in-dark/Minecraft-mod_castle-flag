@@ -136,7 +136,11 @@ public final class BoundaryVisuals {
         RenderSystem.disableCull();
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(false);
-        RenderSystem.disableFog(); // blueprint-style: boundaries stay visible through weather/fog
+        // Blueprint-style: push the shader fog far away so boundaries stay visible through
+        // weather/fog. (1.20.1 has no enable/disableFog toggle; GameRenderer re-sets the
+        // real fog start/end every frame before rendering the level, so this cannot stick.)
+        RenderSystem.setShaderFogStart(100000.0F);
+        RenderSystem.setShaderFogEnd(200000.0F);
         try {
             if (drawWall) {
                 drawPlacementWall(poseStack, camPos, level, centerX + 0.5D, centerZ + 0.5D, limit);
@@ -156,7 +160,6 @@ public final class BoundaryVisuals {
             RenderSystem.disableBlend();
             RenderSystem.enableCull();
             RenderSystem.enableDepthTest();
-            RenderSystem.enableFog();
             RenderSystem.lineWidth(1.0F);
         }
     }
@@ -192,7 +195,7 @@ public final class BoundaryVisuals {
                         1.0F, 0.16F, 0.10F, alpha);
             }
         }
-        BufferUploader.endWithDefaultProgram(builder);
+        BufferUploader.end(builder);
     }
 
     /** Green quarter-block strip at the flag's centre height (midpoint of the two-block flag). */
@@ -221,7 +224,7 @@ public final class BoundaryVisuals {
             vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
                     0.25F, 1.0F, 0.30F, 0.30F);
         }
-        BufferUploader.endWithDefaultProgram(quads);
+        BufferUploader.end(quads);
         // bright top/bottom rims so the thin strip reads clearly
         RenderSystem.lineWidth(2.0F);
         BufferBuilder lines = Tesselator.getInstance().getBuilder();
@@ -238,7 +241,7 @@ public final class BoundaryVisuals {
                     centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
                     0.45F, 1.0F, 0.45F, 0.85F);
         }
-        BufferUploader.endWithDefaultProgram(lines);
+        BufferUploader.end(lines);
         RenderSystem.lineWidth(1.0F);
     }
 
@@ -267,7 +270,7 @@ public final class BoundaryVisuals {
             vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
                     1.0F, 1.0F, 1.0F, 0.045F);
         }
-        BufferUploader.endWithDefaultProgram(quads);
+        BufferUploader.end(quads);
         // white rim circles (top and bottom edges of the slice)
         RenderSystem.lineWidth(2.0F);
         BufferBuilder rims = Tesselator.getInstance().getBuilder();
@@ -284,7 +287,7 @@ public final class BoundaryVisuals {
                     centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
                     1.0F, 1.0F, 1.0F, 0.75F);
         }
-        BufferUploader.endWithDefaultProgram(rims);
+        BufferUploader.end(rims);
         // vertical seams every 30 degrees, to give the faces a panelled "edges" feel
         RenderSystem.lineWidth(1.0F);
         BufferBuilder seams = Tesselator.getInstance().getBuilder();
@@ -296,7 +299,7 @@ public final class BoundaryVisuals {
                     centerX + radius * Math.cos(a), y1, centerZ + radius * Math.sin(a),
                     1.0F, 1.0F, 1.0F, 0.30F);
         }
-        BufferUploader.endWithDefaultProgram(seams);
+        BufferUploader.end(seams);
     }
 
     private static void vertex(BufferBuilder builder, PoseStack poseStack, Vec3 cam,
