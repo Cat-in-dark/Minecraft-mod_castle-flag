@@ -3,6 +3,7 @@ package com.catdark.castleflag.event;
 import com.catdark.castleflag.CastleFlagMod;
 import com.catdark.castleflag.block.CastleFlagBlock;
 import com.catdark.castleflag.block.CastleFlagBlockEntity;
+import com.catdark.castleflag.config.CastleFlagConfig;
 import com.catdark.castleflag.network.ClientTerritoryCache;
 import com.catdark.castleflag.network.FlagInfoPacket;
 import com.catdark.castleflag.network.ModNetwork;
@@ -158,7 +159,11 @@ public final class ModEvents {
         }
         event.setCanceled(true);
         ModNetwork.sendFlagInfo(player, new FlagInfoPacket(tier, currentTeam, ownerTeam, sealed,
-                level.dimension().location(), lowerPos, transferSecondsLeft));
+                level.dimension().location(), lowerPos, transferSecondsLeft,
+                TeamService.effectiveCaptureRadius(data),
+                TeamService.effectiveFlagAreaRadius(data),
+                TeamService.effectiveMaxDistance(data),
+                CastleFlagConfig.centerX(), CastleFlagConfig.centerZ()));
     }
 
     @SubscribeEvent

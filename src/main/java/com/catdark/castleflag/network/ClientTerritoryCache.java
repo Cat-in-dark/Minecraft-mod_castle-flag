@@ -26,20 +26,30 @@ public final class ClientTerritoryCache {
     private static volatile List<Anchor> anchors = List.of();
     private static volatile double radius = -1.0D;
     private static volatile double slowdown = 0.0D;
+    private static volatile int placementLimit = -1;
+    private static volatile int placementCenterX = 0;
+    private static volatile int placementCenterZ = 0;
 
     private ClientTerritoryCache() {
     }
 
-    public static synchronized void replace(List<Anchor> newAnchors, double newRadius, double newSlowdown) {
+    public static synchronized void replace(List<Anchor> newAnchors, double newRadius, double newSlowdown,
+                                            int newPlacementLimit, int newCenterX, int newCenterZ) {
         anchors = List.copyOf(newAnchors);
         radius = newRadius;
         slowdown = newSlowdown;
+        placementLimit = newPlacementLimit;
+        placementCenterX = newCenterX;
+        placementCenterZ = newCenterZ;
     }
 
     public static void clear() {
         anchors = List.of();
         radius = -1.0D;
         slowdown = 0.0D;
+        placementLimit = -1;
+        placementCenterX = 0;
+        placementCenterZ = 0;
     }
 
     public static List<Anchor> anchors() {
@@ -54,5 +64,22 @@ public final class ClientTerritoryCache {
     /** Effective enemy block-break slowdown (0..1) as synced from the server. */
     public static double slowdown() {
         return slowdown;
+    }
+
+    /**
+     * Effective flag-placement distance limit from the placement centre, as synced from
+     * the server: {@code -1} when no sync has arrived yet, {@code 0} = unlimited.
+     * Used by the client-side "wild lands" warning visuals.
+     */
+    public static int placementLimit() {
+        return placementLimit;
+    }
+
+    public static int placementCenterX() {
+        return placementCenterX;
+    }
+
+    public static int placementCenterZ() {
+        return placementCenterZ;
     }
 }

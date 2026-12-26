@@ -26,11 +26,18 @@ public final class TerritorySyncPacket {
 
     private final double radius;
     private final double slowdown;
+    private final int maxDistance;
+    private final int centerX;
+    private final int centerZ;
     private final List<Entry> anchors;
 
-    public TerritorySyncPacket(double radius, double slowdown, List<Entry> anchors) {
+    public TerritorySyncPacket(double radius, double slowdown, int maxDistance, int centerX, int centerZ,
+                               List<Entry> anchors) {
         this.radius = radius;
         this.slowdown = slowdown;
+        this.maxDistance = maxDistance;
+        this.centerX = centerX;
+        this.centerZ = centerZ;
         this.anchors = anchors;
     }
 
@@ -42,6 +49,19 @@ public final class TerritorySyncPacket {
         return slowdown;
     }
 
+    /** Effective placement distance limit in blocks ({@code 0} = unlimited). */
+    public int maxDistance() {
+        return maxDistance;
+    }
+
+    public int centerX() {
+        return centerX;
+    }
+
+    public int centerZ() {
+        return centerZ;
+    }
+
     public List<Entry> anchors() {
         return anchors;
     }
@@ -49,6 +69,9 @@ public final class TerritorySyncPacket {
     public static void encode(TerritorySyncPacket packet, FriendlyByteBuf buf) {
         buf.writeDouble(packet.radius);
         buf.writeDouble(packet.slowdown);
+        buf.writeVarInt(packet.maxDistance);
+        buf.writeVarInt(packet.centerX);
+        buf.writeVarInt(packet.centerZ);
         buf.writeVarInt(packet.anchors.size());
         for (Entry entry : packet.anchors) {
             buf.writeResourceLocation(entry.dimension());
@@ -60,6 +83,9 @@ public final class TerritorySyncPacket {
     public static TerritorySyncPacket decode(FriendlyByteBuf buf) {
         double radius = buf.readDouble();
         double slowdown = buf.readDouble();
+        int maxDistance = buf.readVarInt();
+        int centerX = buf.readVarInt();
+        int centerZ = buf.readVarInt();
         int count = buf.readVarInt();
         List<Entry> anchors = new ArrayList<>(count);
         FlagTeam[] teams = FlagTeam.values();
@@ -70,7 +96,7 @@ public final class TerritorySyncPacket {
             FlagTeam team = teamOrdinal >= 0 && teamOrdinal < teams.length ? teams[teamOrdinal] : FlagTeam.NEUTRAL;
             anchors.add(new Entry(dimension, pos, team));
         }
-        return new TerritorySyncPacket(radius, slowdown, anchors);
+        return new TerritorySyncPacket(radius, slowdown, maxDistance, centerX, centerZ, anchors);
     }
 
     public static void handle(TerritorySyncPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
@@ -80,7 +106,8 @@ public final class TerritorySyncPacket {
             for (Entry entry : packet.anchors) {
                 anchors.add(new ClientTerritoryCache.Anchor(entry.dimension(), entry.pos(), entry.team()));
             }
-            ClientTerritoryCache.replace(anchors, packet.radius, packet.slowdown);
+            ClientTerritoryCache.replace(anchors, packet.radius, packet.slowdown,
+                    packet.maxDistance, packet.centerX, packet.centerZ);
         });
         context.setPacketHandled(true);
     }

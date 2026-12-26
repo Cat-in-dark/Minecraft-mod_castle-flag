@@ -21,11 +21,12 @@ import java.util.List;
  * player's own team (the server checks the team and sends {@code FlagInfoPacket}). Shows
  * the flag's tier, current team, founding team (when it changed hands) and whether it was
  * sealed by its kingdom's fall, plus the Relocate button that starts the transfer timer
- * ({@code TransferRequestPacket}). Informational only: the game does not pause.
+ * ({@code TransferRequestPacket}) and the boundaries button that toggles the boundary
+ * visuals ({@link BoundaryVisuals}) for this flag. Informational only: the game does not pause.
  */
 public class FlagInfoScreen extends Screen {
     private static final int PANEL_WIDTH = 240;
-    private static final int PANEL_HEIGHT = 134;
+    private static final int PANEL_HEIGHT = 158;
     private static final int PANEL_COLOR = 0xC0101010;
 
     private final int tier;
@@ -35,9 +36,16 @@ public class FlagInfoScreen extends Screen {
     private final ResourceLocation dimension;
     private final BlockPos pos;
     private final int transferSecondsLeft;
+    private final double captureRadius;
+    private final double flagAreaRadius;
+    private final int maxDistance;
+    private final int centerX;
+    private final int centerZ;
 
     public FlagInfoScreen(int tier, FlagTeam currentTeam, FlagTeam ownerTeam, boolean sealed,
-                          ResourceLocation dimension, BlockPos pos, int transferSecondsLeft) {
+                          ResourceLocation dimension, BlockPos pos, int transferSecondsLeft,
+                          double captureRadius, double flagAreaRadius,
+                          int maxDistance, int centerX, int centerZ) {
         super(Component.translatable("screen.castleflag.flag_info.title"));
         this.tier = tier;
         this.currentTeam = currentTeam;
@@ -46,6 +54,11 @@ public class FlagInfoScreen extends Screen {
         this.dimension = dimension;
         this.pos = pos;
         this.transferSecondsLeft = transferSecondsLeft;
+        this.captureRadius = captureRadius;
+        this.flagAreaRadius = flagAreaRadius;
+        this.maxDistance = maxDistance;
+        this.centerX = centerX;
+        this.centerZ = centerZ;
     }
 
     /** Informational only: the world keeps running while the screen is open (no singleplayer pause). */
@@ -56,9 +69,12 @@ public class FlagInfoScreen extends Screen {
 
     /** Entry point used by the network handler (client main thread). */
     public static void open(int tier, FlagTeam currentTeam, FlagTeam ownerTeam, boolean sealed,
-                            ResourceLocation dimension, BlockPos pos, int transferSecondsLeft) {
+                            ResourceLocation dimension, BlockPos pos, int transferSecondsLeft,
+                            double captureRadius, double flagAreaRadius,
+                            int maxDistance, int centerX, int centerZ) {
         Minecraft.getInstance().setScreen(new FlagInfoScreen(
-                tier, currentTeam, ownerTeam, sealed, dimension, pos, transferSecondsLeft));
+                tier, currentTeam, ownerTeam, sealed, dimension, pos, transferSecondsLeft,
+                captureRadius, flagAreaRadius, maxDistance, centerX, centerZ));
     }
 
     @Override
@@ -79,6 +95,22 @@ public class FlagInfoScreen extends Screen {
                 .build();
         transferButton.active = !transferring; // 1.20.1 widgets expose `active` as a field, not a builder option
         addRenderableWidget(transferButton);
+
+        boolean showingBoundaries = BoundaryVisuals.isShowing(this.dimension, this.pos);
+        Component boundariesLabel = Component.translatable(showingBoundaries
+                ? "screen.castleflag.flag_info.boundaries_hide"
+                : "screen.castleflag.flag_info.boundaries_show");
+        addRenderableWidget(Button.builder(boundariesLabel, button -> {
+                    if (showingBoundaries) {
+                        BoundaryVisuals.hide();
+                    } else {
+                        BoundaryVisuals.show(this.dimension, this.pos, this.captureRadius, this.flagAreaRadius,
+                                this.maxDistance, this.centerX, this.centerZ);
+                    }
+                    this.onClose(); // back to the world to look at the boundaries
+                })
+                .bounds(centerX - 100, panelY + PANEL_HEIGHT - 72, 200, 20)
+                .build());
 
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), button -> this.onClose())
                 .bounds(centerX - 100, panelY + PANEL_HEIGHT - 24, 200, 20)

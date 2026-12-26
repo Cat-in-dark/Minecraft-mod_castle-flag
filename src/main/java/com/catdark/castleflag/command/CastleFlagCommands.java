@@ -378,6 +378,7 @@ public final class CastleFlagCommands {
     private static int setMaxDistance(CommandSourceStack source, int distance) {
         TeamData data = TeamService.getData(source.getServer());
         data.setDistanceOverride(distance);
+        ModNetwork.requestSync(); // the client "wild lands" visuals follow the new limit
         send(source, Component.translatable("commands.castleflag.config.set_success",
                 TeamService.describeLimit(distance)), true);
         return 1;
@@ -386,6 +387,7 @@ public final class CastleFlagCommands {
     private static int resetMaxDistance(CommandSourceStack source) {
         TeamData data = TeamService.getData(source.getServer());
         data.setDistanceOverride(-1);
+        ModNetwork.requestSync(); // the client "wild lands" visuals follow the new limit
         send(source, Component.translatable("commands.castleflag.config.reset_success",
                 TeamService.describeLimit(CastleFlagConfig.maxDistanceFromOrigin())), true);
         return 1;

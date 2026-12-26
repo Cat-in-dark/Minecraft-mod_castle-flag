@@ -1,0 +1,401 @@
+package com.catdark.castleflag.client;
+
+import com.catdark.castleflag.CastleFlagMod;
+import com.catdark.castleflag.block.CastleFlagBlock;
+import com.catdark.castleflag.network.ClientTerritoryCache;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/**
+ * Client-only boundary visuals, deliberately dimmer than the vanilla world border.
+ *
+ * <p>Three boundaries exist:
+ * <ul>
+ *   <li>The flag-placement limit around the configured centre (usually the world origin).
+ *       Its wall is a tall, murky red cylinder; approaching it grows a red haze vignette on
+ *       screen, and beyond it the haze stays, the wall surrounds the player and a
+ *       "wild lands" caption is shown at the top of the screen. This part is always on -
+ *       a player in the wild lands has no flag screen to toggle it from.</li>
+ *   <li>The capture zone of one flag: a green strip (a quarter block tall) at the flag's
+ *       centre height, radius {@code captureRadius}.</li>
+ *   <li>The flag territory ({@code flagArea}): a translucent white cylinder slice around
+ *       the flag with white rim circles and vertical seams. The territory itself is a
+ *       horizontal circle with no height limit; the slice is drawn around the flag's
+ *       height so the boundary is visible from the ground.</li>
+ * </ul>
+ *
+ * <p>The per-flag visuals are toggled from the flag info screen ("Show boundaries");
+ * the radii/limit snapshot comes from {@code FlagInfoPacket} (the client never reads the
+ * server config). The placement-limit part falls back to the synced
+ * {@link ClientTerritoryCache} values when only the always-on warning is active.
+ */
+@Mod.EventBusSubscriber(modid = CastleFlagMod.MODID, value = Dist.CLIENT)
+public final class BoundaryVisuals {
+    // -- Toggle state (set by the flag info screen's boundaries button) --
+    private static volatile boolean showing;
+    private static volatile ResourceLocation dimension;
+    private static volatile BlockPos flagPos;
+    private static volatile double captureRadius;
+    private static volatile double flagAreaRadius;
+    private static volatile int snapshotMaxDistance;
+    private static volatile int snapshotCenterX;
+    private static volatile int snapshotCenterZ;
+
+    private BoundaryVisuals() {
+    }
+
+    public static synchronized void show(ResourceLocation dim, BlockPos pos, double captureRadius,
+                                         double flagAreaRadius, int maxDistance, int centerX, int centerZ) {
+        dimension = dim;
+        flagPos = pos.immutable();
+        BoundaryVisuals.captureRadius = captureRadius;
+        BoundaryVisuals.flagAreaRadius = flagAreaRadius;
+        snapshotMaxDistance = maxDistance;
+        snapshotCenterX = centerX;
+        snapshotCenterZ = centerZ;
+        showing = true;
+    }
+
+    public static void hide() {
+        showing = false;
+    }
+
+    /** Forget the toggle (logout, or the flag it points at is gone). */
+    public static void clear() {
+        showing = false;
+        dimension = null;
+        flagPos = null;
+    }
+
+    public static boolean isShowing(ResourceLocation dim, BlockPos pos) {
+        return showing && dim != null && dim.equals(dimension) && pos != null && pos.equals(flagPos);
+    }
+
+    // ------------------------------------------------------------------ world render
+
+    @SubscribeEvent
+    public static void onRenderLevel(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            return;
+        }
+        Level level = mc.level;
+        boolean toggledHere = showing && flagPos != null && dimension != null
+                && dimension.equals(level.dimension().location());
+
+        // Placement-limit wall parameters: the toggle snapshot while a flag's visuals are
+        // on in this dimension, otherwise the synced cache (always-on wild-lands warning).
+        int limit;
+        int centerX;
+        int centerZ;
+        if (toggledHere) {
+            limit = snapshotMaxDistance;
+            centerX = snapshotCenterX;
+            centerZ = snapshotCenterZ;
+        } else {
+            limit = ClientTerritoryCache.placementLimit();
+            centerX = ClientTerritoryCache.placementCenterX();
+            centerZ = ClientTerritoryCache.placementCenterZ();
+        }
+        boolean outsideLimit = limit > 0 && horizontalDistance(mc.player.getX(), mc.player.getZ(),
+                centerX + 0.5D, centerZ + 0.5D) > limit;
+        boolean drawWall = limit > 0 && (toggledHere || outsideLimit);
+        if (!drawWall && !toggledHere) {
+            return;
+        }
+
+        Vec3 camPos = mc.gameRenderer.getMainCamera().getPosition();
+        PoseStack poseStack = event.getPoseStack();
+
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableFog(); // blueprint-style: boundaries stay visible through weather/fog
+        try {
+            if (drawWall) {
+                drawPlacementWall(poseStack, camPos, level, centerX + 0.5D, centerZ + 0.5D, limit);
+            }
+            if (toggledHere) {
+                // Stop drawing for a flag that is no longer there (e.g. broken in Creative).
+                if (level.hasChunkAt(flagPos)
+                        && !(level.getBlockState(flagPos).getBlock() instanceof CastleFlagBlock)) {
+                    clear();
+                } else {
+                    drawCaptureRing(poseStack, camPos, flagPos, captureRadius);
+                    drawFlagArea(poseStack, camPos, flagPos, flagAreaRadius);
+                }
+            }
+        } finally {
+            RenderSystem.depthMask(true);
+            RenderSystem.disableBlend();
+            RenderSystem.enableCull();
+            RenderSystem.enableDepthTest();
+            RenderSystem.enableFog();
+            RenderSystem.lineWidth(1.0F);
+        }
+    }
+
+    /** Tall murky-red cylinder at the placement limit; alpha fades towards the build limits. */
+    private static void drawPlacementWall(PoseStack poseStack, Vec3 cam, Level level,
+                                          double centerX, double centerZ, double radius) {
+        int segments = 128;
+        double yBottom = level.getMinBuildHeight();
+        double yTop = level.getMaxBuildHeight();
+        int bands = 6;
+        double maxAlpha = 0.13D;
+        BufferBuilder builder = Tesselator.getInstance().getBuilder();
+        builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        for (int band = 0; band < bands; band++) {
+            double t0 = (double) band / bands;
+            double t1 = (double) (band + 1) / bands;
+            // Fade in/out at the extremes so the wall has no hard top/bottom edge.
+            double fade = Math.min(1.0D, Math.min(t0, 1.0D - t1) * 3.0D + 0.25D);
+            double y0 = yBottom + (yTop - yBottom) * t0;
+            double y1 = yBottom + (yTop - yBottom) * t1;
+            for (int i = 0; i < segments; i++) {
+                double a0 = 2.0D * Math.PI * i / segments;
+                double a1 = 2.0D * Math.PI * (i + 1) / segments;
+                float alpha = (float) (maxAlpha * fade * (i % 2 == 0 ? 1.0D : 0.6D)); // subtle stripes
+                vertex(builder, poseStack, cam, centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
+                        1.0F, 0.16F, 0.10F, alpha);
+                vertex(builder, poseStack, cam, centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
+                        1.0F, 0.16F, 0.10F, alpha);
+                vertex(builder, poseStack, cam, centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
+                        1.0F, 0.16F, 0.10F, alpha);
+                vertex(builder, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
+                        1.0F, 0.16F, 0.10F, alpha);
+            }
+        }
+        BufferUploader.endWithDefaultProgram(builder);
+    }
+
+    /** Green quarter-block strip at the flag's centre height (midpoint of the two-block flag). */
+    private static void drawCaptureRing(PoseStack poseStack, Vec3 cam, BlockPos pos, double radius) {
+        if (radius <= 0.0D) {
+            return;
+        }
+        double centerX = pos.getX() + 0.5D;
+        double centerZ = pos.getZ() + 0.5D;
+        double centerY = pos.getY() + 1.0D;
+        double y0 = centerY - 0.125D;
+        double y1 = centerY + 0.125D;
+        int segments = (int) Math.max(48, Math.min(180, Math.ceil(2.0D * Math.PI * radius)));
+        // translucent strip
+        BufferBuilder quads = Tesselator.getInstance().getBuilder();
+        quads.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i < segments; i++) {
+            double a0 = 2.0D * Math.PI * i / segments;
+            double a1 = 2.0D * Math.PI * (i + 1) / segments;
+            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
+                    0.25F, 1.0F, 0.30F, 0.30F);
+            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
+                    0.25F, 1.0F, 0.30F, 0.30F);
+            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
+                    0.25F, 1.0F, 0.30F, 0.30F);
+            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
+                    0.25F, 1.0F, 0.30F, 0.30F);
+        }
+        BufferUploader.endWithDefaultProgram(quads);
+        // bright top/bottom rims so the thin strip reads clearly
+        RenderSystem.lineWidth(2.0F);
+        BufferBuilder lines = Tesselator.getInstance().getBuilder();
+        lines.begin(VertexFormat.Mode.LINES, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i < segments; i++) {
+            double a0 = 2.0D * Math.PI * i / segments;
+            double a1 = 2.0D * Math.PI * (i + 1) / segments;
+            line(lines, poseStack, cam,
+                    centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
+                    centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
+                    0.45F, 1.0F, 0.45F, 0.85F);
+            line(lines, poseStack, cam,
+                    centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
+                    centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
+                    0.45F, 1.0F, 0.45F, 0.85F);
+        }
+        BufferUploader.endWithDefaultProgram(lines);
+        RenderSystem.lineWidth(1.0F);
+    }
+
+    /** Translucent white territory slice: faint faces, white rim circles and vertical seams. */
+    private static void drawFlagArea(PoseStack poseStack, Vec3 cam, BlockPos pos, double radius) {
+        if (radius <= 0.0D) {
+            return;
+        }
+        double centerX = pos.getX() + 0.5D;
+        double centerZ = pos.getZ() + 0.5D;
+        double y0 = pos.getY() - 2.0D;
+        double y1 = pos.getY() + 30.0D;
+        int segments = (int) Math.max(64, Math.min(256, Math.ceil(2.0D * Math.PI * radius / 4.0D)));
+        // faint white faces
+        BufferBuilder quads = Tesselator.getInstance().getBuilder();
+        quads.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i < segments; i++) {
+            double a0 = 2.0D * Math.PI * i / segments;
+            double a1 = 2.0D * Math.PI * (i + 1) / segments;
+            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
+                    1.0F, 1.0F, 1.0F, 0.045F);
+            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
+                    1.0F, 1.0F, 1.0F, 0.045F);
+            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
+                    1.0F, 1.0F, 1.0F, 0.045F);
+            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
+                    1.0F, 1.0F, 1.0F, 0.045F);
+        }
+        BufferUploader.endWithDefaultProgram(quads);
+        // white rim circles (top and bottom edges of the slice)
+        RenderSystem.lineWidth(2.0F);
+        BufferBuilder rims = Tesselator.getInstance().getBuilder();
+        rims.begin(VertexFormat.Mode.LINES, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i < segments; i++) {
+            double a0 = 2.0D * Math.PI * i / segments;
+            double a1 = 2.0D * Math.PI * (i + 1) / segments;
+            line(rims, poseStack, cam,
+                    centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
+                    centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
+                    1.0F, 1.0F, 1.0F, 0.75F);
+            line(rims, poseStack, cam,
+                    centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
+                    centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
+                    1.0F, 1.0F, 1.0F, 0.75F);
+        }
+        BufferUploader.endWithDefaultProgram(rims);
+        // vertical seams every 30 degrees, to give the faces a panelled "edges" feel
+        RenderSystem.lineWidth(1.0F);
+        BufferBuilder seams = Tesselator.getInstance().getBuilder();
+        seams.begin(VertexFormat.Mode.LINES, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i < 12; i++) {
+            double a = 2.0D * Math.PI * i / 12;
+            line(seams, poseStack, cam,
+                    centerX + radius * Math.cos(a), y0, centerZ + radius * Math.sin(a),
+                    centerX + radius * Math.cos(a), y1, centerZ + radius * Math.sin(a),
+                    1.0F, 1.0F, 1.0F, 0.30F);
+        }
+        BufferUploader.endWithDefaultProgram(seams);
+    }
+
+    private static void vertex(BufferBuilder builder, PoseStack poseStack, Vec3 cam,
+                               double x, double y, double z, float r, float g, float b, float a) {
+        builder.vertex(poseStack.last().pose(), (float) (x - cam.x), (float) (y - cam.y), (float) (z - cam.z))
+                .color(r, g, b, a)
+                .endVertex();
+    }
+
+    private static void line(BufferBuilder builder, PoseStack poseStack, Vec3 cam,
+                             double x0, double y0, double z0, double x1, double y1, double z1,
+                             float r, float g, float b, float a) {
+        vertex(builder, poseStack, cam, x0, y0, z0, r, g, b, a);
+        vertex(builder, poseStack, cam, x1, y1, z1, r, g, b, a);
+    }
+
+    // ------------------------------------------------------------------ wild-lands HUD
+
+    @SubscribeEvent
+    public static void onRenderGui(RenderGuiOverlayEvent.Post event) {
+        if (event.getOverlay() != VanillaGuiOverlay.HOTBAR.type()) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.player.isSpectator()) {
+            return;
+        }
+        int limit = ClientTerritoryCache.placementLimit();
+        if (limit <= 0) {
+            return; // not synced yet (-1) or unlimited (0)
+        }
+        double dist = horizontalDistance(mc.player.getX(), mc.player.getZ(),
+                ClientTerritoryCache.placementCenterX() + 0.5D,
+                ClientTerritoryCache.placementCenterZ() + 0.5D);
+        double ratio = dist / limit;
+        if (ratio < 0.82D) {
+            return;
+        }
+        double intensity = wildIntensity(dist, limit);
+        GuiGraphics graphics = event.getGuiGraphics();
+        int width = mc.getWindow().getGuiScaledWidth();
+        int height = mc.getWindow().getGuiScaledHeight();
+        drawWildHaze(graphics, width, height, intensity);
+        if (ratio >= 1.0D) {
+            Component text = Component.translatable("overlay.castleflag.wild_lands");
+            int textWidth = mc.font.width(text.getString());
+            int x = width / 2 - textWidth / 2;
+            graphics.fill(x - 8, 7, x + textWidth + 8, 21, 0x70000000);
+            graphics.drawCenteredString(mc.font, text, width / 2, 10, 0xFFFFB3A6);
+        }
+    }
+
+    /**
+     * 0 below 82% of the limit, growing smoothly to a strong haze at the boundary and
+     * saturating shortly beyond it - the "growing murky red spot" while approaching.
+     */
+    private static double wildIntensity(double dist, double limit) {
+        double ratio = dist / limit;
+        if (ratio < 0.82D) {
+            return 0.0D;
+        }
+        if (ratio < 1.0D) {
+            return (ratio - 0.82D) / 0.18D * 0.55D;
+        }
+        return Math.min(1.0D, 0.55D + (dist - limit) / 60.0D * 0.45D);
+    }
+
+    /** Overall faint red tint plus a stepped vignette fading in from the screen edges. */
+    private static void drawWildHaze(GuiGraphics graphics, int width, int height, double intensity) {
+        int tintAlpha = (int) (intensity * 34.0D);
+        if (tintAlpha > 0) {
+            graphics.fill(0, 0, width, height, (tintAlpha << 24) | 0xA01808);
+        }
+        int depth = 46;
+        int steps = 10;
+        int step = depth / steps;
+        for (int i = 0; i < steps; i++) {
+            double t = (double) i / steps;
+            int alpha = (int) (intensity * (1.0D - t) * (1.0D - t) * 85.0D);
+            if (alpha < 1) {
+                continue;
+            }
+            int color = (alpha << 24) | 0xB02010;
+            int inset = i * step;
+            graphics.fill(0, inset, width, inset + step, color);                 // top
+            graphics.fill(0, height - inset - step, width, height - inset, color); // bottom
+            graphics.fill(inset, 0, inset + step, height, color);                 // left
+            graphics.fill(width - inset - step, 0, width - inset, height, color); // right
+        }
+    }
+
+    private static double horizontalDistance(double x, double z, double centerX, double centerZ) {
+        double dx = x - centerX;
+        double dz = z - centerZ;
+        return Math.sqrt(dx * dx + dz * dz);
+    }
+
+    @SubscribeEvent
+    public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        clear();
+    }
+}
