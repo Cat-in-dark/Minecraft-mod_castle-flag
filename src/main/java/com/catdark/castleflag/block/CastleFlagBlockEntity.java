@@ -159,9 +159,8 @@ public class CastleFlagBlockEntity extends BlockEntity {
         if (record.sealed() && attacker == record.ownerTeam()) {
             return true; // the kingdom fell: this flag is gone for its founding team for good
         }
-        return attacker != record.ownerTeam()
-                && TeamService.hasAnyChild(data, record.key())
-                && !TeamService.hasChildHeldBy(data, record.key(), attacker);
+        // One pass over the children instead of two registry scans (hasAnyChild + hasChildHeldBy).
+        return data.captureGateClosed(record.key(), attacker, record.ownerTeam());
     }
 
     /** Action-bar hint for a blocked capture: fallen-kingdom flags need a different explanation than the child gate. */
@@ -184,7 +183,8 @@ public class CastleFlagBlockEntity extends BlockEntity {
         // Periodically drop registry records whose flag blocks are gone (orphans from older
         // bugs or world edits) so the child counts behind the capture gate stay honest.
         if (tickCounter % 100 == 0) {
-            TeamService.pruneStaleFlags(data, level);
+            // Periodic variant: throttled to once per 5s server-wide inside TeamService.
+            TeamService.pruneStaleFlags(data, level, false);
         }
 
         FlagTeam flagTeam = state.getValue(CastleFlagBlock.TEAM);
@@ -223,8 +223,10 @@ public class CastleFlagBlockEntity extends BlockEntity {
         double centerY = pos.getY() + 1.0D; // midpoint of the two-block flag
         double verticalRadius = TeamService.effectiveCaptureVerticalRadius(data);
 
-        List<ServerPlayer> team1InZone = new ArrayList<>();
-        List<ServerPlayer> team2InZone = new ArrayList<>();
+        // Zone lists are allocated lazily: with nobody nearby (the common case) a tick
+        // allocates nothing. A non-null list is therefore always non-empty.
+        List<ServerPlayer> team1InZone = null;
+        List<ServerPlayer> team2InZone = null;
         for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
             if (!player.isAlive() || player.isSpectator()) {
                 continue;
@@ -239,13 +241,19 @@ public class CastleFlagBlockEntity extends BlockEntity {
             }
             FlagTeam playerTeam = data.getTeam(player.getUUID());
             if (playerTeam == FlagTeam.TEAM_1) {
+                if (team1InZone == null) {
+                    team1InZone = new ArrayList<>();
+                }
                 team1InZone.add(player);
             } else if (playerTeam == FlagTeam.TEAM_2) {
+                if (team2InZone == null) {
+                    team2InZone = new ArrayList<>();
+                }
                 team2InZone.add(player);
             }
         }
-        boolean team1Present = !team1InZone.isEmpty();
-        boolean team2Present = !team2InZone.isEmpty();
+        boolean team1Present = team1InZone != null;
+        boolean team2Present = team2InZone != null;
         boolean ownPresent = flagTeam == FlagTeam.TEAM_1 ? team1Present
                 : (flagTeam == FlagTeam.TEAM_2 && team2Present);
 
@@ -284,7 +292,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         }
 
         List<ServerPlayer> capturers = capturingTeam == FlagTeam.TEAM_1 ? team1InZone : team2InZone;
-        boolean capturersPresent = !capturers.isEmpty();
+        boolean capturersPresent = capturers != null;
         boolean blockersPresent;
         if (flagTeam.isNeutral()) {
             blockersPresent = capturingTeam == FlagTeam.TEAM_1 ? team2Present : team1Present;
@@ -305,7 +313,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         // held: an opposing player in the zone freezes the capture
 
         if (captureProgress >= 1.0D) {
-            completeCapture(level, pos, state, capturers);
+            completeCapture(level, pos, state, capturers == null ? List.of() : capturers);
             return;
         }
         if (captureProgress <= 0.0D) {
@@ -449,11 +457,23 @@ public class CastleFlagBlockEntity extends BlockEntity {
 
     private static @Nullable ServerPlayer nearestTeamPlayerInTerritory(ServerLevel level, BlockPos pos,
                                                                         TeamData data, FlagTeam team) {
+        // Single pass: filter and distance in one loop (the list-based variant computed
+        // every candidate's distance twice and allocated a list per tick).
+        double radius = TeamService.effectiveFlagAreaRadius(data);
+        double radiusSq = radius * radius;
+        double centerX = pos.getX() + 0.5D;
+        double centerZ = pos.getZ() + 0.5D;
         ServerPlayer best = null;
         double bestDistSq = Double.MAX_VALUE;
-        for (ServerPlayer player : teamPlayersInTerritory(level, pos, data, team)) {
-            double distSq = sq(player.getX() - (pos.getX() + 0.5D)) + sq(player.getZ() - (pos.getZ() + 0.5D));
-            if (distSq < bestDistSq) {
+        for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
+            if (!player.isAlive() || player.isSpectator() || player.level() != level) {
+                continue;
+            }
+            if (data.getTeam(player.getUUID()) != team) {
+                continue;
+            }
+            double distSq = sq(player.getX() - centerX) + sq(player.getZ() - centerZ);
+            if (distSq <= radiusSq && distSq < bestDistSq) {
                 bestDistSq = distSq;
                 best = player;
             }
@@ -543,11 +563,15 @@ public class CastleFlagBlockEntity extends BlockEntity {
             message = Component.translatable("message.castleflag.capture_regressing", percent)
                     .withStyle(ChatFormatting.GRAY);
         }
-        for (ServerPlayer player : team1InZone) {
-            player.displayClientMessage(message, true);
+        if (team1InZone != null) {
+            for (ServerPlayer player : team1InZone) {
+                player.displayClientMessage(message, true);
+            }
         }
-        for (ServerPlayer player : team2InZone) {
-            player.displayClientMessage(message, true);
+        if (team2InZone != null) {
+            for (ServerPlayer player : team2InZone) {
+                player.displayClientMessage(message, true);
+            }
         }
     }
 

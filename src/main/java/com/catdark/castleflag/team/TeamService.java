@@ -31,6 +31,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
  * All gameplay rules around teams and flag placement, in one place:
@@ -54,12 +55,11 @@ public final class TeamService {
      * Server-runtime registry of placed flags, maintained by {@code CastleFlagBlockEntity}
      * lifecycle callbacks (register on load into a chunk, unregister on removal).
      * Not persisted: anchors are rebuilt as flag chunks load after a restart.
+     * Copy-on-write: mutations (chunk load/unload) are rare, while territory checks iterate
+     * this set on every block-break event - iteration is a lock-free snapshot of the
+     * backing array, so hot loops never copy the set or contend on a lock.
      */
-    private static final Set<FlagAnchor> FLAG_ANCHORS = new HashSet<>();
-
-    // Anchor bookkeeping runs while chunks load/unload; keep every access synchronized and
-    // hand out copies, so iteration (territory checks, sync packet building) can never hit
-    // a concurrent modification.
+    private static final Set<FlagAnchor> FLAG_ANCHORS = new CopyOnWriteArraySet<>();
     public static void registerFlagAnchor(ServerLevel level, BlockPos pos) {
         synchronized (FLAG_ANCHORS) {
             FLAG_ANCHORS.add(new FlagAnchor(level, pos.immutable()));
@@ -83,6 +83,15 @@ public final class TeamService {
         synchronized (FLAG_ANCHORS) {
             return new ArrayList<>(FLAG_ANCHORS);
         }
+    }
+
+    /**
+     * Live view of the anchor set for the hot territory loops: copy-on-write iteration is a
+     * snapshot of the backing array - no copy, no lock, no concurrent-modification risk.
+     * Callers must not mutate the returned set.
+     */
+    static Iterable<FlagAnchor> flagAnchorsView() {
+        return FLAG_ANCHORS;
     }
 
     /** Why a flag placement may be blocked. {@link #NONE} means placement is allowed. */
@@ -420,7 +429,28 @@ public final class TeamService {
      * chunks are always kept. Keeps child counts - and therefore the parent-full and
      * capture-gate checks - honest: a record without a block is not a child flag.
      */
+    /** Placement always prunes for itself (stale records must never count as parents/children). */
     public static void pruneStaleFlags(TeamData data, ServerLevel level) {
+        pruneStaleFlags(data, level, true);
+    }
+
+    /** Nano-time of the last periodic (block-entity driven) prune. */
+    private static long lastPeriodicPruneNanos = 0L;
+
+    /**
+     * The periodic variant (from flag block entities) runs at most once per 5 seconds
+     * server-wide: every loaded flag used to trigger a full registry scan every 100 ticks,
+     * which is quadratic in the number of loaded flags for zero benefit - one scan covers
+     * every dimension's loaded chunks just as well a few seconds later.
+     */
+    public static void pruneStaleFlags(TeamData data, ServerLevel level, boolean force) {
+        if (!force) {
+            long now = System.nanoTime();
+            if (now - lastPeriodicPruneNanos < 5_000_000_000L) {
+                return;
+            }
+            lastPeriodicPruneNanos = now;
+        }
         String dimension = level.dimension().location().toString();
         for (TeamData.FlagRecord flag : data.flags()) {
             if (!flag.dimension().equals(dimension)) {
@@ -557,13 +587,7 @@ public final class TeamService {
      * already registered the flag, and the flag must not count as its own parent's child.
      */
     public static int childCount(TeamData data, String parentKey, @Nullable String excludeKey) {
-        int count = 0;
-        for (TeamData.FlagRecord flag : data.flags()) {
-            if (parentKey.equals(flag.parentKey()) && !flag.key().equals(excludeKey)) {
-                count++;
-            }
-        }
-        return count;
+        return data.childCount(parentKey, excludeKey);
     }
 
     /** Whether the given flag has any registered direct children (leaf flags are never capture-gated). */
@@ -573,12 +597,7 @@ public final class TeamService {
 
     /** Whether any direct child of the given flag is currently held by {@code team} (capture gate). */
     public static boolean hasChildHeldBy(TeamData data, String parentKey, FlagTeam team) {
-        for (TeamData.FlagRecord flag : data.flags()) {
-            if (parentKey.equals(flag.parentKey()) && flag.team() == team) {
-                return true;
-            }
-        }
-        return false;
+        return data.hasChildHeldBy(parentKey, team);
     }
 
     /** Persists a freshly placed flag into the tier tree. */
@@ -953,8 +972,7 @@ public final class TeamService {
         double radius = effectiveFlagAreaRadius(data);
         double radiusSq = radius * radius;
         boolean inside = false;
-        boolean martial = false;
-        for (FlagAnchor anchor : flagAnchors()) {
+        for (FlagAnchor anchor : flagAnchorsView()) {
             if (anchor.level() != level) {
                 continue;
             }
@@ -971,16 +989,17 @@ public final class TeamService {
             if (flagTeam.isNeutral() || flagTeam == playerTeam) {
                 continue;
             }
-            inside = true;
             TeamData.FlagRecord record = findFlagAt(data, level, anchor.pos());
             if (record != null && record.martialLaw()) {
-                martial = true;
+                // Inside enemy territory under martial law: the result is fully decided.
+                return Math.max(0.0D, base - MARTIAL_LAW_SLOWDOWN_REDUCTION);
             }
+            inside = true;
         }
         if (!inside) {
             return 0.0D;
         }
-        return martial ? Math.max(0.0D, base - MARTIAL_LAW_SLOWDOWN_REDUCTION) : base;
+        return base;
     }
 
     /** Client twin of {@link #territorySlowdownFor} using the synced territory state (anchors carry their martial-law state). */
@@ -1042,7 +1061,7 @@ public final class TeamService {
         }
         double radius = effectiveFlagAreaRadius(data);
         double radiusSq = radius * radius;
-        for (FlagAnchor anchor : flagAnchors()) {
+        for (FlagAnchor anchor : flagAnchorsView()) {
             if (anchor.level() != level) {
                 continue;
             }
