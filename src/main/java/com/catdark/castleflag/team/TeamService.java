@@ -31,6 +31,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.lang.ref.WeakReference;
+import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
  * All gameplay rules around teams and flag placement, in one place:
@@ -54,12 +56,11 @@ public final class TeamService {
      * Server-runtime registry of placed flags, maintained by {@code CastleFlagBlockEntity}
      * lifecycle callbacks (register on load into a chunk, unregister on removal).
      * Not persisted: anchors are rebuilt as flag chunks load after a restart.
+     * Copy-on-write: mutations (chunk load/unload) are rare, while territory checks iterate
+     * this set on every block-break event - iteration is a lock-free snapshot of the
+     * backing array, so hot loops never copy the set or contend on a lock.
      */
-    private static final Set<FlagAnchor> FLAG_ANCHORS = new HashSet<>();
-
-    // Anchor bookkeeping runs while chunks load/unload; keep every access synchronized and
-    // hand out copies, so iteration (territory checks, sync packet building) can never hit
-    // a concurrent modification.
+    private static final Set<FlagAnchor> FLAG_ANCHORS = new CopyOnWriteArraySet<>();
     public static void registerFlagAnchor(ServerLevel level, BlockPos pos) {
         synchronized (FLAG_ANCHORS) {
             FLAG_ANCHORS.add(new FlagAnchor(level, pos.immutable()));
@@ -83,6 +84,15 @@ public final class TeamService {
         synchronized (FLAG_ANCHORS) {
             return new ArrayList<>(FLAG_ANCHORS);
         }
+    }
+
+    /**
+     * Live view of the anchor set for the hot territory loops: copy-on-write iteration is a
+     * snapshot of the backing array - no copy, no lock, no concurrent-modification risk.
+     * Callers must not mutate the returned set.
+     */
+    static Iterable<FlagAnchor> flagAnchorsView() {
+        return FLAG_ANCHORS;
     }
 
     /** Why a flag placement may be blocked. {@link #NONE} means placement is allowed. */
@@ -114,7 +124,21 @@ public final class TeamService {
      * Returns the (single, global) team registry. It always lives in the overworld data
      * storage, no matter which dimension the caller is in, so teams are global across dimensions.
      */
+    /** Last resolved registry, tied to its server instance (weakly, so a closed world can be GC'd). */
+    private record DataCache(WeakReference<MinecraftServer> serverRef, TeamData data) {
+    }
+
+    private static volatile DataCache lastDataCache;
+
     public static TeamData getData(MinecraftServer server) {
+        // Fast path: this runs per flag-tick and per block-break event, and resolving it
+        // through the level map + data-storage computeIfAbsent every call is pure overhead.
+        // The cache is keyed by server identity, so a different world (new server instance)
+        // always misses and re-resolves through the authoritative storage below.
+        DataCache cached = lastDataCache;
+        if (cached != null && cached.serverRef().get() == server) {
+            return cached.data();
+        }
         ServerLevel overworld = server.getLevel(Level.OVERWORLD);
         if (overworld == null) {
             throw new IllegalStateException("CastleFlag: overworld level is not loaded yet");
@@ -122,7 +146,9 @@ public final class TeamService {
         DimensionDataStorage storage = overworld.getDataStorage();
         // computeIfAbsent loads castleflag_teams.dat from disk on first access in this session
         // (or creates a fresh registry via TeamData::new when there is no file yet).
-        return storage.computeIfAbsent(TeamData::load, TeamData::new, DATA_NAME);
+        TeamData result = storage.computeIfAbsent(TeamData::load, TeamData::new, DATA_NAME);
+        lastDataCache = new DataCache(new WeakReference<>(server), result);
+        return result;
     }
 
     public static TeamData getData(ServerLevel level) {
@@ -409,9 +435,16 @@ public final class TeamService {
         }
     }
 
+    private static final String OVERWORLD_DIMENSION = "minecraft:overworld";
+
     /** Registry key for a flag whose lower half sits at {@code pos} in {@code level}. */
     public static String flagKey(ServerLevel level, BlockPos pos) {
-        return level.dimension().location() + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ();
+        // Overworld shortcut: flagKey runs on hot paths (every flag tick, territory checks),
+        // and the constant avoids a ResourceLocation toString per call there.
+        String dimension = level.dimension() == Level.OVERWORLD
+                ? OVERWORLD_DIMENSION
+                : level.dimension().location().toString();
+        return dimension + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ();
     }
 
     /**
@@ -420,7 +453,28 @@ public final class TeamService {
      * chunks are always kept. Keeps child counts - and therefore the parent-full and
      * capture-gate checks - honest: a record without a block is not a child flag.
      */
+    /** Placement always prunes for itself (stale records must never count as parents/children). */
     public static void pruneStaleFlags(TeamData data, ServerLevel level) {
+        pruneStaleFlags(data, level, true);
+    }
+
+    /** Nano-time of the last periodic (block-entity driven) prune. */
+    private static long lastPeriodicPruneNanos = 0L;
+
+    /**
+     * The periodic variant (from flag block entities) runs at most once per 5 seconds
+     * server-wide: every loaded flag used to trigger a full registry scan every 100 ticks,
+     * which is quadratic in the number of loaded flags for zero benefit - one scan covers
+     * every dimension's loaded chunks just as well a few seconds later.
+     */
+    public static void pruneStaleFlags(TeamData data, ServerLevel level, boolean force) {
+        if (!force) {
+            long now = System.nanoTime();
+            if (now - lastPeriodicPruneNanos < 5_000_000_000L) {
+                return;
+            }
+            lastPeriodicPruneNanos = now;
+        }
         String dimension = level.dimension().location().toString();
         for (TeamData.FlagRecord flag : data.flags()) {
             if (!flag.dimension().equals(dimension)) {
@@ -497,7 +551,7 @@ public final class TeamService {
         double onlyParentDistance = 0.0D;
         int candidates = 0;
         boolean insideMaxTierZone = false;
-        for (TeamData.FlagRecord flag : data.flags()) {
+        for (TeamData.FlagRecord flag : data.flagsLive()) {
             if (!flag.dimension().equals(dimension) || flag.key().equals(selfKey)) {
                 continue;
             }
@@ -536,7 +590,7 @@ public final class TeamService {
             return new TierPlacement(onlyParent.tier() + 1, onlyParent.key(), TierBlockReason.NONE);
         }
         // Outside every zone: only a brand-new main flag fits here.
-        for (TeamData.FlagRecord flag : data.flags()) {
+        for (TeamData.FlagRecord flag : data.flagsLive()) {
             if (flag.dimension().equals(dimension) && flag.tier() == 1 && flag.ownerTeam() == flagTeam
                     && !flag.key().equals(selfKey)) {
                 return TierPlacement.blocked(TierBlockReason.TEAM_HAS_MAIN_FLAG);
@@ -557,13 +611,7 @@ public final class TeamService {
      * already registered the flag, and the flag must not count as its own parent's child.
      */
     public static int childCount(TeamData data, String parentKey, @Nullable String excludeKey) {
-        int count = 0;
-        for (TeamData.FlagRecord flag : data.flags()) {
-            if (parentKey.equals(flag.parentKey()) && !flag.key().equals(excludeKey)) {
-                count++;
-            }
-        }
-        return count;
+        return data.childCount(parentKey, excludeKey);
     }
 
     /** Whether the given flag has any registered direct children (leaf flags are never capture-gated). */
@@ -573,12 +621,7 @@ public final class TeamService {
 
     /** Whether any direct child of the given flag is currently held by {@code team} (capture gate). */
     public static boolean hasChildHeldBy(TeamData data, String parentKey, FlagTeam team) {
-        for (TeamData.FlagRecord flag : data.flags()) {
-            if (parentKey.equals(flag.parentKey()) && flag.team() == team) {
-                return true;
-            }
-        }
-        return false;
+        return data.hasChildHeldBy(parentKey, team);
     }
 
     /** Persists a freshly placed flag into the tier tree. */
@@ -871,7 +914,7 @@ public final class TeamService {
         String dimension = level.dimension().location().toString();
         TeamData.FlagRecord best = null;
         double bestDist = Double.MAX_VALUE;
-        for (TeamData.FlagRecord flag : data.flags()) {
+        for (TeamData.FlagRecord flag : data.flagsLive()) {
             if (!dimension.equals(flag.dimension()) || flag.team().isNeutral() || flag.team() == playerTeam) {
                 continue;
             }
@@ -895,7 +938,7 @@ public final class TeamService {
         TeamData data = getData(server);
         double outer = effectiveMartialLawRange(data) + effectiveMartialLawTolerance(data);
         boolean changed = false;
-        for (TeamData.FlagRecord flag : data.flags()) {
+        for (TeamData.FlagRecord flag : data.flagsLive()) {
             if (!flag.martialLaw()) {
                 continue;
             }
@@ -953,8 +996,7 @@ public final class TeamService {
         double radius = effectiveFlagAreaRadius(data);
         double radiusSq = radius * radius;
         boolean inside = false;
-        boolean martial = false;
-        for (FlagAnchor anchor : flagAnchors()) {
+        for (FlagAnchor anchor : flagAnchorsView()) {
             if (anchor.level() != level) {
                 continue;
             }
@@ -971,16 +1013,17 @@ public final class TeamService {
             if (flagTeam.isNeutral() || flagTeam == playerTeam) {
                 continue;
             }
-            inside = true;
             TeamData.FlagRecord record = findFlagAt(data, level, anchor.pos());
             if (record != null && record.martialLaw()) {
-                martial = true;
+                // Inside enemy territory under martial law: the result is fully decided.
+                return Math.max(0.0D, base - MARTIAL_LAW_SLOWDOWN_REDUCTION);
             }
+            inside = true;
         }
         if (!inside) {
             return 0.0D;
         }
-        return martial ? Math.max(0.0D, base - MARTIAL_LAW_SLOWDOWN_REDUCTION) : base;
+        return base;
     }
 
     /** Client twin of {@link #territorySlowdownFor} using the synced territory state (anchors carry their martial-law state). */
@@ -1000,7 +1043,6 @@ public final class TeamService {
         double radiusSq = radius * radius;
         ResourceLocation dimension = player.level().dimension().location();
         boolean inside = false;
-        boolean martial = false;
         for (ClientTerritoryCache.Anchor anchor : ClientTerritoryCache.anchors()) {
             if (anchor.team().isNeutral() || anchor.team() == playerTeam) {
                 continue;
@@ -1011,16 +1053,17 @@ public final class TeamService {
             double dx = x - (anchor.pos().getX() + 0.5D);
             double dz = z - (anchor.pos().getZ() + 0.5D);
             if (dx * dx + dz * dz <= radiusSq) {
-                inside = true;
                 if (anchor.martialLaw()) {
-                    martial = true;
+                    // Inside enemy territory under martial law: result decided (server twin does the same).
+                    return Math.max(0.0D, base - MARTIAL_LAW_SLOWDOWN_REDUCTION);
                 }
+                inside = true;
             }
         }
         if (!inside) {
             return 0.0D;
         }
-        return martial ? Math.max(0.0D, base - MARTIAL_LAW_SLOWDOWN_REDUCTION) : base;
+        return base;
     }
 
     public static Component describeDouble(double value) {
@@ -1042,7 +1085,7 @@ public final class TeamService {
         }
         double radius = effectiveFlagAreaRadius(data);
         double radiusSq = radius * radius;
-        for (FlagAnchor anchor : flagAnchors()) {
+        for (FlagAnchor anchor : flagAnchorsView()) {
             if (anchor.level() != level) {
                 continue;
             }
@@ -1102,10 +1145,14 @@ public final class TeamService {
         if (team == null) {
             return FlagTeam.NEUTRAL;
         }
-        for (FlagTeam flagTeam : FlagTeam.values()) {
-            if (flagTeam.scoreboardName() != null && flagTeam.scoreboardName().equals(team.getName())) {
-                return flagTeam;
-            }
+        // Direct comparisons instead of a values() scan (values() clones its array and
+        // this runs on every client block-break speed event).
+        String teamName = team.getName();
+        if (FlagTeam.TEAM_1.scoreboardName().equals(teamName)) {
+            return FlagTeam.TEAM_1;
+        }
+        if (FlagTeam.TEAM_2.scoreboardName().equals(teamName)) {
+            return FlagTeam.TEAM_2;
         }
         return FlagTeam.NEUTRAL;
     }

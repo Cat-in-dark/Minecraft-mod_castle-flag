@@ -75,12 +75,16 @@ public enum FlagTeam implements StringRepresentable {
 
     /** Looks up a team by its serialized name ({@code neutral}/{@code team1}/{@code team2}). Unknown values degrade to {@link #NEUTRAL} so corrupted save data cannot crash loading. */
     public static FlagTeam bySerializedName(String name) {
-        for (FlagTeam team : values()) {
-            if (team.serializedName.equals(name)) {
-                return team;
-            }
+        if (name == null) {
+            return NEUTRAL;
         }
-        return NEUTRAL;
+        // Switch instead of a values() scan: values() clones the array on every call and
+        // this runs per record while loading saves / block entities.
+        return switch (name) {
+            case "team1" -> TEAM_1;
+            case "team2" -> TEAM_2;
+            default -> NEUTRAL;
+        };
     }
 
     /**

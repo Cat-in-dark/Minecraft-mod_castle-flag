@@ -94,6 +94,8 @@ public class TeamData extends SavedData {
         /** UUID (serialized) of the player who declared martial law, or {@code null} when inactive. */
         @Nullable
         private String martialLawPlayer;
+        /** Cached {@link #key()}: dimension/x/y/z are final, so the key never changes. */
+        private final String key;
 
         FlagRecord(String dimension, int x, int y, int z, int tier, FlagTeam team, FlagTeam ownerTeam,
                    @Nullable String parentKey, boolean sealed,
@@ -114,6 +116,7 @@ public class TeamData extends SavedData {
             this.homeRadius = homeRadius;
             this.martialLaw = martialLaw;
             this.martialLawPlayer = martialLawPlayer;
+            this.key = dimension + "|" + x + "|" + y + "|" + z;
         }
 
         public String dimension() {
@@ -194,14 +197,27 @@ public class TeamData extends SavedData {
                     homeDimension, homeX, homeZ, homeRadius, martialLaw, martialLawPlayer);
         }
 
-        /** Unique flag key: dimension + lower-half position. */
+        /** Unique flag key: dimension + lower-half position (cached at construction). */
         public String key() {
-            return dimension + "|" + x + "|" + y + "|" + z;
+            return key;
         }
     }
 
     private final Map<UUID, PlayerRecord> records = new HashMap<>();
     private final List<FlagRecord> flags = new ArrayList<>();
+    /** Key index over {@link #flags} (mirrors list membership exactly) so lookups never scan the list. */
+    private final Map<String, FlagRecord> flagsByKey = new HashMap<>();
+    /** Cached member counts, kept in sync by {@link #setTeam}/{@link #remove}/load so {@link #count} never scans. */
+    private int team1Count = 0;
+    private int team2Count = 0;
+
+    private void adjustTeamCount(FlagTeam team, int delta) {
+        if (team == FlagTeam.TEAM_1) {
+            team1Count += delta;
+        } else if (team == FlagTeam.TEAM_2) {
+            team2Count += delta;
+        }
+    }
 
     /**
      * Runtime distance-limit override set through {@code /castleflag config}.
@@ -268,16 +284,13 @@ public class TeamData extends SavedData {
 
     /** Number of players (online and offline) assigned to the given team. Neutral is never counted here. */
     public int count(FlagTeam team) {
-        if (team.isNeutral()) {
-            return 0;
+        if (team == FlagTeam.TEAM_1) {
+            return team1Count;
         }
-        int count = 0;
-        for (PlayerRecord record : records.values()) {
-            if (record.team == team) {
-                count++;
-            }
+        if (team == FlagTeam.TEAM_2) {
+            return team2Count;
         }
-        return count;
+        return 0;
     }
 
     /** UUIDs of all players in the given team, sorted by last known name for stable debug output. */
@@ -297,7 +310,7 @@ public class TeamData extends SavedData {
 
     /** Number of players that currently have a non-neutral team. */
     public int totalAssigned() {
-        return count(FlagTeam.TEAM_1) + count(FlagTeam.TEAM_2);
+        return team1Count + team2Count;
     }
 
     // ------------------------------------------------------------------ flags (tier tree)
@@ -307,21 +320,26 @@ public class TeamData extends SavedData {
         return new ArrayList<>(flags);
     }
 
-    /** The registered flag with the given key, or {@code null}. */
+    /**
+     * The live flag list for same-package read-only scans (placement resolution, martial-law
+     * upkeep): avoids a fresh copy per scan. Callers must not structurally modify the
+     * registry while iterating it.
+     */
+    List<FlagRecord> flagsLive() {
+        return flags;
+    }
+
+    /** The registered flag with the given key, or {@code null} (index lookup, no list scan). */
     @Nullable
     public FlagRecord findFlag(String key) {
-        for (FlagRecord flag : flags) {
-            if (flag.key().equals(key)) {
-                return flag;
-            }
-        }
-        return null;
+        return flagsByKey.get(key);
     }
 
     /** Adds (or replaces, by key) a flag record. */
     public void addFlag(FlagRecord flag) {
         flags.removeIf(existing -> existing.key().equals(flag.key()));
         flags.add(flag);
+        flagsByKey.put(flag.key(), flag);
         setDirty();
     }
 
@@ -329,9 +347,56 @@ public class TeamData extends SavedData {
     public boolean removeFlag(String key) {
         boolean removed = flags.removeIf(flag -> flag.key().equals(key));
         if (removed) {
+            flagsByKey.remove(key);
             setDirty();
         }
         return removed;
+    }
+
+    /**
+     * Number of registered direct children of the given flag, ignoring the record with key
+     * {@code excludeKey} (may be {@code null}). Iterates the live list (no copy): callers must
+     * not structurally modify the registry while this runs.
+     */
+    public int childCount(String parentKey, @Nullable String excludeKey) {
+        int count = 0;
+        for (FlagRecord flag : flags) {
+            if (parentKey.equals(flag.parentKey) && !flag.key().equals(excludeKey)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** Whether any direct child of {@code parentKey} is currently held by {@code team}. Live-list scan, no copy. */
+    public boolean hasChildHeldBy(String parentKey, FlagTeam team) {
+        for (FlagRecord flag : flags) {
+            if (parentKey.equals(flag.parentKey) && flag.team == team) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Single-pass capture-gate test for {@code parentKey}: the gate is closed for
+     * {@code attacker} exactly when the flag has at least one child and none of them is
+     * currently held by the attacker (recapturing your own flag is never gated).
+     */
+    public boolean captureGateClosed(String parentKey, FlagTeam attacker, FlagTeam ownerTeam) {
+        if (attacker == ownerTeam) {
+            return false;
+        }
+        boolean anyChild = false;
+        for (FlagRecord flag : flags) {
+            if (parentKey.equals(flag.parentKey)) {
+                if (flag.team == attacker) {
+                    return false;
+                }
+                anyChild = true;
+            }
+        }
+        return anyChild;
     }
 
     /** Updates the current holder team of a registered flag (on capture). */
@@ -381,7 +446,9 @@ public class TeamData extends SavedData {
         for (int i = 0; i < flags.size(); i++) {
             FlagRecord flag = flags.get(i);
             if (oldParentKey.equals(flag.parentKey)) {
-                flags.set(i, flag.withParentKey(newParentKey));
+                FlagRecord updated = flag.withParentKey(newParentKey);
+                flags.set(i, updated);
+                flagsByKey.put(updated.key(), updated);
                 setDirty();
             }
         }
@@ -425,7 +492,9 @@ public class TeamData extends SavedData {
      */
     public void setTeam(UUID uuid, String name, FlagTeam team) {
         if (team.isNeutral()) {
-            if (records.remove(uuid) != null) {
+            PlayerRecord removed = records.remove(uuid);
+            if (removed != null) {
+                adjustTeamCount(removed.team, -1);
                 setDirty();
             }
             return;
@@ -433,7 +502,12 @@ public class TeamData extends SavedData {
         PlayerRecord record = records.get(uuid);
         if (record == null) {
             records.put(uuid, new PlayerRecord(name, team));
+            adjustTeamCount(team, 1);
         } else {
+            if (record.team != team) {
+                adjustTeamCount(record.team, -1);
+                adjustTeamCount(team, 1);
+            }
             record.lastKnownName = name;
             record.team = team;
         }
@@ -442,11 +516,13 @@ public class TeamData extends SavedData {
 
     /** Completely removes a player's record (used by the admin offline cleanup command). */
     public boolean remove(UUID uuid) {
-        boolean removed = records.remove(uuid) != null;
-        if (removed) {
+        PlayerRecord removed = records.remove(uuid);
+        if (removed != null) {
+            adjustTeamCount(removed.team, -1);
             setDirty();
+            return true;
         }
-        return removed;
+        return false;
     }
 
     // ------------------------------------------------------------------ distance override
@@ -640,7 +716,7 @@ public class TeamData extends SavedData {
                 if (!(element instanceof CompoundTag flagTag)) {
                     continue;
                 }
-                data.flags.add(new FlagRecord(
+                FlagRecord loaded = new FlagRecord(
                         flagTag.getString("dim"),
                         flagTag.getInt("x"),
                         flagTag.getInt("y"),
@@ -655,7 +731,10 @@ public class TeamData extends SavedData {
                         flagTag.getInt("homeZ"),
                         flagTag.getDouble("homeRadius"),
                         flagTag.getBoolean("martial"),
-                        emptyToNull(flagTag.getString("martialPlayer"))));
+                        emptyToNull(flagTag.getString("martialPlayer")));
+                data.flags.add(loaded);
+                // First record wins for a duplicated key, mirroring the old list-scan find.
+                data.flagsByKey.putIfAbsent(loaded.key(), loaded);
             }
         }
         ListTag players = tag.getList("players", Tag.TAG_COMPOUND);
@@ -676,6 +755,7 @@ public class TeamData extends SavedData {
             }
             FlagTeam team = FlagTeam.bySerializedName(playerTag.getString("team"));
             data.records.put(uuid, new PlayerRecord(name, team));
+            data.adjustTeamCount(team, 1);
         }
         LOGGER.info("CastleFlag: loaded team registry ({} player record(s), {} flag record(s))",
                 data.records.size(), data.flags.size());

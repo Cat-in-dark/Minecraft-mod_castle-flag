@@ -106,8 +106,9 @@ public final class ModNetwork {
 
     private static TerritorySyncPacket buildPacket(MinecraftServer server) {
         TeamData data = TeamService.getData(server);
-        List<TerritorySyncPacket.Entry> entries = new ArrayList<>();
-        for (TeamService.FlagAnchor anchor : TeamService.flagAnchors()) {
+        List<TeamService.FlagAnchor> anchors = TeamService.flagAnchors();
+        List<TerritorySyncPacket.Entry> entries = new ArrayList<>(anchors.size());
+        for (TeamService.FlagAnchor anchor : anchors) {
             // Never force a chunk load while building a packet: getBlockState on an
             // unloaded chunk loads/generates it synchronously, which can deadlock the
             // server main thread when the sync runs while that chunk is still loading.

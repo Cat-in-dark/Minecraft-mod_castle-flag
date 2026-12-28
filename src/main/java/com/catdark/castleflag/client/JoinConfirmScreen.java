@@ -29,6 +29,8 @@ public class JoinConfirmScreen extends Screen {
     private final BlockPos pos;
     private final FlagTeam team;
     private final FlagTeam ownerTeam;
+    /** Prompt lines, built once on first render (render runs per frame while the screen is open). */
+    private List<Component> lines;
 
     public JoinConfirmScreen(ResourceLocation dimension, BlockPos pos, FlagTeam team, FlagTeam ownerTeam) {
         super(Component.translatable("screen.castleflag.join.title"));
@@ -77,10 +79,12 @@ public class JoinConfirmScreen extends Screen {
 
         graphics.drawCenteredString(this.font, this.title, centerX, panelY + 10, 0xFFFFFF);
 
-        List<Component> lines = new ArrayList<>();
-        lines.add(Component.translatable("screen.castleflag.join.question", this.team.displayName()));
-        if (this.ownerTeam != this.team) {
-            lines.add(Component.translatable("screen.castleflag.flag_info.owner", this.ownerTeam.displayName()));
+        if (lines == null) {
+            lines = new ArrayList<>();
+            lines.add(Component.translatable("screen.castleflag.join.question", this.team.displayName()));
+            if (this.ownerTeam != this.team) {
+                lines.add(Component.translatable("screen.castleflag.flag_info.owner", this.ownerTeam.displayName()));
+            }
         }
 
         int lineY = panelY + 32;

@@ -272,8 +272,9 @@ public final class ModEvents {
         if (player == null) {
             return;
         }
-        double x = event.getPosition().map(pos -> pos.getX() + 0.5D).orElse(player.getX());
-        double z = event.getPosition().map(pos -> pos.getZ() + 0.5D).orElse(player.getZ());
+        var targetPos = event.getPosition();
+        double x = targetPos.map(pos -> pos.getX() + 0.5D).orElse(player.getX());
+        double z = targetPos.map(pos -> pos.getZ() + 0.5D).orElse(player.getZ());
         double slowdown;
         if (player.level().isClientSide()) {
             slowdown = TeamService.territorySlowdownForClient(player, x, z);

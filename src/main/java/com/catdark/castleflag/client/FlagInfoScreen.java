@@ -41,6 +41,8 @@ public class FlagInfoScreen extends Screen {
     private final int maxDistance;
     private final int centerX;
     private final int centerZ;
+    /** Info lines, built once on first render (render runs per frame while the screen is open). */
+    private List<Component> lines;
 
     public FlagInfoScreen(int tier, FlagTeam currentTeam, FlagTeam ownerTeam, boolean sealed,
                           ResourceLocation dimension, BlockPos pos, int transferSecondsLeft,
@@ -128,16 +130,18 @@ public class FlagInfoScreen extends Screen {
 
         graphics.drawCenteredString(this.font, this.title, centerX, panelY + 10, 0xFFFFFF);
 
-        List<Component> lines = new ArrayList<>();
-        lines.add(Component.translatable("screen.castleflag.flag_info.tier",
-                this.tier > 0 ? Integer.toString(this.tier) : "?"));
-        lines.add(Component.translatable("screen.castleflag.flag_info.team", this.currentTeam.displayName()));
-        if (this.ownerTeam != this.currentTeam) {
-            lines.add(Component.translatable("screen.castleflag.flag_info.owner", this.ownerTeam.displayName()));
-        }
-        if (this.sealed) {
-            lines.add(Component.translatable("screen.castleflag.flag_info.sealed")
-                    .withStyle(ChatFormatting.RED));
+        if (lines == null) {
+            lines = new ArrayList<>();
+            lines.add(Component.translatable("screen.castleflag.flag_info.tier",
+                    this.tier > 0 ? Integer.toString(this.tier) : "?"));
+            lines.add(Component.translatable("screen.castleflag.flag_info.team", this.currentTeam.displayName()));
+            if (this.ownerTeam != this.currentTeam) {
+                lines.add(Component.translatable("screen.castleflag.flag_info.owner", this.ownerTeam.displayName()));
+            }
+            if (this.sealed) {
+                lines.add(Component.translatable("screen.castleflag.flag_info.sealed")
+                        .withStyle(ChatFormatting.RED));
+            }
         }
 
         int lineY = panelY + 30;

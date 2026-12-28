@@ -26,6 +26,8 @@ import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import java.util.List;
+
 /**
  * Client-only boundary visuals, deliberately dimmer than the vanilla world border.
  *
@@ -104,8 +106,9 @@ public final class BoundaryVisuals {
             return;
         }
         Level level = mc.level;
+        ResourceLocation dimLoc = level.dimension().location();
         boolean toggledHere = showing && flagPos != null && dimension != null
-                && dimension.equals(level.dimension().location());
+                && dimension.equals(dimLoc);
 
         // Placement-limit wall parameters: the toggle snapshot while a flag's visuals are
         // on in this dimension, otherwise the synced cache (always-on wild-lands warning).
@@ -127,8 +130,16 @@ public final class BoundaryVisuals {
         // Capture rings are always visible to everyone: every flag the server has synced
         // to this client gets one, in its own dimension, with the synced effective radius.
         double syncedCaptureRadius = ClientTerritoryCache.captureRadius();
-        boolean anyCapture = syncedCaptureRadius >= 0.0D && ClientTerritoryCache.anchors().stream()
-                .anyMatch(anchor -> anchor.dimension().equals(level.dimension().location()));
+        List<ClientTerritoryCache.Anchor> syncedAnchors = ClientTerritoryCache.anchors();
+        boolean anyCapture = false;
+        if (syncedCaptureRadius >= 0.0D) {
+            for (ClientTerritoryCache.Anchor anchor : syncedAnchors) {
+                if (anchor.dimension().equals(dimLoc)) {
+                    anyCapture = true;
+                    break;
+                }
+            }
+        }
         if (!drawWall && !toggledHere && !anyCapture) {
             return;
         }
@@ -152,12 +163,14 @@ public final class BoundaryVisuals {
                 drawPlacementWall(poseStack, camPos, level, centerX + 0.5D, centerZ + 0.5D, limit);
             }
             if (syncedCaptureRadius >= 0.0D) {
-                for (ClientTerritoryCache.Anchor anchor : ClientTerritoryCache.anchors()) {
-                    if (!anchor.dimension().equals(level.dimension().location())) {
+                double playerX = mc.player.getX();
+                double playerZ = mc.player.getZ();
+                for (ClientTerritoryCache.Anchor anchor : syncedAnchors) {
+                    if (!anchor.dimension().equals(dimLoc)) {
                         continue;
                     }
-                    double dx = mc.player.getX() - (anchor.pos().getX() + 0.5D);
-                    double dz = mc.player.getZ() - (anchor.pos().getZ() + 0.5D);
+                    double dx = playerX - (anchor.pos().getX() + 0.5D);
+                    double dz = playerZ - (anchor.pos().getZ() + 0.5D);
                     if (dx * dx + dz * dz > 1024.0D * 1024.0D) {
                         continue; // far beyond any render distance; would be pure fog anyway
                     }
@@ -203,6 +216,21 @@ public final class BoundaryVisuals {
         int bands = 18;
         double maxAlpha = 0.14D;
         double time = System.currentTimeMillis() * 0.004D;
+        // Segment points and per-segment shimmer factors do not depend on the band:
+        // computing them once avoids 18x redundant trig per frame.
+        double[] segX = new double[segments + 1];
+        double[] segZ = new double[segments + 1];
+        float[] segFactor = new float[segments];
+        for (int i = 0; i <= segments; i++) {
+            double a = 2.0D * Math.PI * i / segments;
+            segX[i] = centerX + radius * Math.cos(a);
+            segZ[i] = centerZ + radius * Math.sin(a);
+        }
+        double timeAround = time * 1.7D;
+        for (int i = 0; i < segments; i++) {
+            double waveAround = 0.85D + 0.15D * Math.sin(timeAround - i * 0.6D);
+            segFactor[i] = (float) (waveAround * (i % 2 == 0 ? 1.0D : 0.6D));
+        }
         BufferBuilder builder = Tesselator.getInstance().getBuilder();
         builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         for (int band = 0; band < bands; band++) {
@@ -213,18 +241,16 @@ public final class BoundaryVisuals {
             double y0 = yBottom + (yTop - yBottom) * t0;
             double y1 = yBottom + (yTop - yBottom) * t1;
             double waveY = 0.75D + 0.25D * Math.sin(time - y0 * 0.45D); // waves travelling up-down
+            double bandAlpha = maxAlpha * fade * waveY;
             for (int i = 0; i < segments; i++) {
-                double a0 = 2.0D * Math.PI * i / segments;
-                double a1 = 2.0D * Math.PI * (i + 1) / segments;
-                double waveAround = 0.85D + 0.15D * Math.sin(time * 1.7D - i * 0.6D);
-                float alpha = (float) (maxAlpha * fade * waveY * waveAround * (i % 2 == 0 ? 1.0D : 0.6D));
-                vertex(builder, poseStack, cam, centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
+                float alpha = (float) (bandAlpha * segFactor[i]);
+                vertex(builder, poseStack, cam, segX[i], y0, segZ[i],
                         1.0F, 0.16F, 0.10F, alpha);
-                vertex(builder, poseStack, cam, centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
+                vertex(builder, poseStack, cam, segX[i + 1], y0, segZ[i + 1],
                         1.0F, 0.16F, 0.10F, alpha);
-                vertex(builder, poseStack, cam, centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
+                vertex(builder, poseStack, cam, segX[i + 1], y1, segZ[i + 1],
                         1.0F, 0.16F, 0.10F, alpha);
-                vertex(builder, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
+                vertex(builder, poseStack, cam, segX[i], y1, segZ[i],
                         1.0F, 0.16F, 0.10F, alpha);
             }
         }
@@ -242,19 +268,25 @@ public final class BoundaryVisuals {
         double y0 = centerY - 0.125D;
         double y1 = centerY + 0.125D;
         int segments = (int) Math.max(48, Math.min(180, Math.ceil(2.0D * Math.PI * radius)));
+        // Ring points once: the strip and both rims reuse them instead of re-trigging.
+        double[] segX = new double[segments + 1];
+        double[] segZ = new double[segments + 1];
+        for (int i = 0; i <= segments; i++) {
+            double a = 2.0D * Math.PI * i / segments;
+            segX[i] = centerX + radius * Math.cos(a);
+            segZ[i] = centerZ + radius * Math.sin(a);
+        }
         // translucent strip
         BufferBuilder quads = Tesselator.getInstance().getBuilder();
         quads.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         for (int i = 0; i < segments; i++) {
-            double a0 = 2.0D * Math.PI * i / segments;
-            double a1 = 2.0D * Math.PI * (i + 1) / segments;
-            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
+            vertex(quads, poseStack, cam, segX[i], y0, segZ[i],
                     0.25F, 1.0F, 0.30F, 0.30F);
-            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
+            vertex(quads, poseStack, cam, segX[i + 1], y0, segZ[i + 1],
                     0.25F, 1.0F, 0.30F, 0.30F);
-            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
+            vertex(quads, poseStack, cam, segX[i + 1], y1, segZ[i + 1],
                     0.25F, 1.0F, 0.30F, 0.30F);
-            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
+            vertex(quads, poseStack, cam, segX[i], y1, segZ[i],
                     0.25F, 1.0F, 0.30F, 0.30F);
         }
         BufferUploader.drawWithShader(quads.end());
@@ -263,15 +295,13 @@ public final class BoundaryVisuals {
         BufferBuilder lines = Tesselator.getInstance().getBuilder();
         lines.begin(VertexFormat.Mode.LINES, DefaultVertexFormat.POSITION_COLOR);
         for (int i = 0; i < segments; i++) {
-            double a0 = 2.0D * Math.PI * i / segments;
-            double a1 = 2.0D * Math.PI * (i + 1) / segments;
             line(lines, poseStack, cam,
-                    centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
-                    centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
+                    segX[i], y1, segZ[i],
+                    segX[i + 1], y1, segZ[i + 1],
                     0.45F, 1.0F, 0.45F, 0.85F);
             line(lines, poseStack, cam,
-                    centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
-                    centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
+                    segX[i], y0, segZ[i],
+                    segX[i + 1], y0, segZ[i + 1],
                     0.45F, 1.0F, 0.45F, 0.85F);
         }
         BufferUploader.drawWithShader(lines.end());
@@ -291,19 +321,25 @@ public final class BoundaryVisuals {
         double yMid = pos.getY() + 1.0D;
         double y1 = pos.getY() + 16.0D;
         int segments = (int) Math.max(64, Math.min(256, Math.ceil(2.0D * Math.PI * radius / 4.0D)));
+        // Ring points once: the faces and all three rims reuse them.
+        double[] segX = new double[segments + 1];
+        double[] segZ = new double[segments + 1];
+        for (int i = 0; i <= segments; i++) {
+            double a = 2.0D * Math.PI * i / segments;
+            segX[i] = centerX + radius * Math.cos(a);
+            segZ[i] = centerZ + radius * Math.sin(a);
+        }
         // faint white faces
         BufferBuilder quads = Tesselator.getInstance().getBuilder();
         quads.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         for (int i = 0; i < segments; i++) {
-            double a0 = 2.0D * Math.PI * i / segments;
-            double a1 = 2.0D * Math.PI * (i + 1) / segments;
-            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
+            vertex(quads, poseStack, cam, segX[i], y0, segZ[i],
                     1.0F, 1.0F, 1.0F, 0.07F);
-            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
+            vertex(quads, poseStack, cam, segX[i + 1], y0, segZ[i + 1],
                     1.0F, 1.0F, 1.0F, 0.07F);
-            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
+            vertex(quads, poseStack, cam, segX[i + 1], y1, segZ[i + 1],
                     1.0F, 1.0F, 1.0F, 0.07F);
-            vertex(quads, poseStack, cam, centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
+            vertex(quads, poseStack, cam, segX[i], y1, segZ[i],
                     1.0F, 1.0F, 1.0F, 0.07F);
         }
         BufferUploader.drawWithShader(quads.end());
@@ -312,19 +348,17 @@ public final class BoundaryVisuals {
         BufferBuilder rims = Tesselator.getInstance().getBuilder();
         rims.begin(VertexFormat.Mode.LINES, DefaultVertexFormat.POSITION_COLOR);
         for (int i = 0; i < segments; i++) {
-            double a0 = 2.0D * Math.PI * i / segments;
-            double a1 = 2.0D * Math.PI * (i + 1) / segments;
             line(rims, poseStack, cam,
-                    centerX + radius * Math.cos(a0), y1, centerZ + radius * Math.sin(a0),
-                    centerX + radius * Math.cos(a1), y1, centerZ + radius * Math.sin(a1),
+                    segX[i], y1, segZ[i],
+                    segX[i + 1], y1, segZ[i + 1],
                     1.0F, 1.0F, 1.0F, 0.80F);
             line(rims, poseStack, cam,
-                    centerX + radius * Math.cos(a0), yMid, centerZ + radius * Math.sin(a0),
-                    centerX + radius * Math.cos(a1), yMid, centerZ + radius * Math.sin(a1),
+                    segX[i], yMid, segZ[i],
+                    segX[i + 1], yMid, segZ[i + 1],
                     1.0F, 1.0F, 1.0F, 0.90F);
             line(rims, poseStack, cam,
-                    centerX + radius * Math.cos(a0), y0, centerZ + radius * Math.sin(a0),
-                    centerX + radius * Math.cos(a1), y0, centerZ + radius * Math.sin(a1),
+                    segX[i], y0, segZ[i],
+                    segX[i + 1], y0, segZ[i + 1],
                     1.0F, 1.0F, 1.0F, 0.80F);
         }
         BufferUploader.drawWithShader(rims.end());
