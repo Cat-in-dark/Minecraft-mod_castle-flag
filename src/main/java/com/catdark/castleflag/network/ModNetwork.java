@@ -119,8 +119,10 @@ public final class ModNetwork {
                 continue;
             }
             FlagTeam team = state.getValue(CastleFlagBlock.TEAM);
+            TeamData.FlagRecord record = TeamService.findFlagAt(data, anchor.level(), anchor.pos());
+            boolean martialLaw = record != null && record.martialLaw();
             entries.add(new TerritorySyncPacket.Entry(
-                    anchor.level().dimension().location(), anchor.pos(), team));
+                    anchor.level().dimension().location(), anchor.pos(), team, martialLaw));
         }
         return new TerritorySyncPacket(
                 TeamService.effectiveFlagAreaRadius(data),

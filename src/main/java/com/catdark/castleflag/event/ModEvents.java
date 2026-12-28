@@ -18,6 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -195,11 +196,48 @@ public final class ModEvents {
             return;
         }
         TeamData data = TeamService.getData(level);
-        if (TeamService.effectiveFlagAreaBlockBreakSlowdown(data) >= 1.0D
-                && TeamService.isInEnemyFlagTerritory(player, data,
-                        event.getPos().getX() + 0.5D, event.getPos().getZ() + 0.5D)) {
+        if (TeamService.territorySlowdownFor(player, data,
+                event.getPos().getX() + 0.5D, event.getPos().getZ() + 0.5D) >= 1.0D) {
             event.setCanceled(true);
         }
+    }
+
+    /**
+     * Martial-law declaration: blowing a goat horn while standing within
+     * {@code [range - tolerance, range + tolerance]} of the nearest enemy flag declares
+     * martial law on that flag. The holding team is notified with the flag's coordinates;
+     * while martial law lasts, the enemy-territory block-break slowdown on that flag is
+     * reduced (see {@link TeamService#territorySlowdownFor}). It ends when the flag is
+     * captured or the declaring player leaves the outer distance (checked periodically
+     * in {@link TeamService#tickMartialLaw}). The horn's own sound/cooldown still play -
+     * this handler only observes the use.
+     */
+    @SubscribeEvent
+    public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
+        if (event.getItemStack().getItem() != Items.GOAT_HORN) {
+            return;
+        }
+        if (!(event.getEntity() instanceof ServerPlayer player)
+                || !(player.level() instanceof ServerLevel level)) {
+            return;
+        }
+        TeamData data = TeamService.getData(level);
+        TeamData.FlagRecord target = TeamService.findMartialLawTarget(data, level, player);
+        if (target == null || target.martialLaw()) {
+            return; // no enemy flag in the horn annulus right now, or already under martial law
+        }
+        data.setMartialLaw(target.key(), player.getUUID().toString());
+        ModNetwork.requestSync(); // clients relearn the anchor's martial-law state
+
+        Component coords = Component.translatable("message.castleflag.martial_law_declared",
+                target.x(), target.y(), target.z());
+        for (ServerPlayer online : level.getServer().getPlayerList().getPlayers()) {
+            if (data.getTeam(online.getUUID()) == target.team()) {
+                online.sendSystemMessage(coords.copy().withStyle(ChatFormatting.RED));
+            }
+        }
+        player.sendSystemMessage(Component.translatable("message.castleflag.martial_law_activated",
+                target.x(), target.y(), target.z()).withStyle(ChatFormatting.GOLD));
     }
 
     /**
@@ -238,8 +276,8 @@ public final class ModEvents {
         double z = event.getPosition().map(pos -> pos.getZ() + 0.5D).orElse(player.getZ());
         double slowdown;
         if (player.level().isClientSide()) {
-            slowdown = ClientTerritoryCache.slowdown();
-            if (slowdown <= 0.0D || !TeamService.isInEnemyFlagTerritoryClient(player, x, z)) {
+            slowdown = TeamService.territorySlowdownForClient(player, x, z);
+            if (slowdown <= 0.0D) {
                 return;
             }
         } else {
@@ -248,8 +286,8 @@ public final class ModEvents {
                 return;
             }
             TeamData data = TeamService.getData(level);
-            slowdown = TeamService.effectiveFlagAreaBlockBreakSlowdown(data);
-            if (slowdown <= 0.0D || !TeamService.isInEnemyFlagTerritory(serverPlayer, data, x, z)) {
+            slowdown = TeamService.territorySlowdownFor(serverPlayer, data, x, z);
+            if (slowdown <= 0.0D) {
                 return;
             }
         }
@@ -269,11 +307,8 @@ public final class ModEvents {
         if (player == null || !player.level().isClientSide()) {
             return;
         }
-        if (ClientTerritoryCache.slowdown() < 1.0D) {
-            return;
-        }
         BlockPos pos = event.getPos();
-        if (TeamService.isInEnemyFlagTerritoryClient(player, pos.getX() + 0.5D, pos.getZ() + 0.5D)) {
+        if (TeamService.territorySlowdownForClient(player, pos.getX() + 0.5D, pos.getZ() + 0.5D) >= 1.0D) {
             event.setCanceled(true);
         }
     }
@@ -318,9 +353,16 @@ public final class ModEvents {
      * {@link ModNetwork#requestSync()}; this handler performs the actual broadcast from a
      * safe point where the player list is settled and no chunk is mid-load on this thread.
      */
+    private static int serverTickCounter;
+
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
+            // Once a second: end martial laws whose declaring player left the outer distance
+            // (or logged out), then flush any resulting territory sync in the same tick.
+            if (++serverTickCounter % 20 == 0 && TeamService.tickMartialLaw(event.getServer())) {
+                ModNetwork.requestSync();
+            }
             ModNetwork.flushIfDirty(event.getServer());
         }
     }

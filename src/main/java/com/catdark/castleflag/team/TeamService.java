@@ -587,7 +587,7 @@ public final class TeamService {
         data.addFlag(new TeamData.FlagRecord(
                 level.dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
-                placement.tier(), team, team, placement.parentKey(), false, null, 0, 0, 0.0D));
+                placement.tier(), team, team, placement.parentKey(), false, null, 0, 0, 0.0D, false, null));
     }
 
     /** The registered flag at the given lower-half position, or {@code null} (e.g. flags placed via {@code /setblock}). */
@@ -626,6 +626,7 @@ public final class TeamService {
             // The fall is final for every flag this kingdom founded - including the main flag
             // itself and flags the attacker already held: the loser can never take them back.
             data.markSealed(flag.key());
+            data.clearMartialLaw(flag.key()); // taken with the kingdom - martial law ends
             if (flag.key().equals(exceptKey) || flag.team() == newTeam) {
                 continue;
             }
@@ -793,7 +794,7 @@ public final class TeamService {
                 pos.getX(), pos.getY(), pos.getZ(),
                 transferred.tier(), transferred.team(), transferred.ownerTeam(), transferred.parentKey(),
                 transferred.sealed(), transferred.homeDimension(), transferred.homeX(), transferred.homeZ(),
-                transferred.homeRadius()));
+                transferred.homeRadius(), false, null));
         data.reparentChildren(transferred.oldKey(), newKey);
     }
 
@@ -832,6 +833,194 @@ public final class TeamService {
         double override = data.getFlagAreaSlowdownOverride();
         double value = override >= 0 ? override : CastleFlagConfig.flagAreaBlockBreakSlowdown();
         return Math.max(0.0D, Math.min(1.0D, value));
+    }
+
+    // ------------------------------------------------------------------ martial law
+
+    /** Slowdown reduction (in factor points) on a flag under martial law: 20% of the 0..1 scale, clamped at 0. */
+    public static final double MARTIAL_LAW_SLOWDOWN_REDUCTION = 0.20D;
+
+    /** Effective horn range for declaring martial law: a command-set override wins over the config file. */
+    public static double effectiveMartialLawRange(TeamData data) {
+        double override = data.getMartialLawRangeOverride();
+        return override >= 0 ? override : CastleFlagConfig.martialLawRange();
+    }
+
+    /** Effective horn tolerance around the martial-law range: a command-set override wins over the config file. */
+    public static double effectiveMartialLawTolerance(TeamData data) {
+        double override = data.getMartialLawToleranceOverride();
+        return override >= 0 ? override : CastleFlagConfig.martialLawTolerance();
+    }
+
+    /**
+     * The martial-law target for a horn blow: the nearest flag held by the opposing team
+     * whose horizontal distance from the player lies within
+     * {@code [range - tolerance, range + tolerance]} (the outer bound is also where martial
+     * law later ends). {@code null} when no enemy flag is in that annulus in this dimension.
+     */
+    @Nullable
+    public static TeamData.FlagRecord findMartialLawTarget(TeamData data, ServerLevel level, ServerPlayer player) {
+        FlagTeam playerTeam = data.getTeam(player.getUUID());
+        if (playerTeam.isNeutral()) {
+            return null;
+        }
+        double range = effectiveMartialLawRange(data);
+        double tolerance = effectiveMartialLawTolerance(data);
+        double minDist = Math.max(0.0D, range - tolerance);
+        double maxDist = range + tolerance;
+        String dimension = level.dimension().location().toString();
+        TeamData.FlagRecord best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (TeamData.FlagRecord flag : data.flags()) {
+            if (!dimension.equals(flag.dimension()) || flag.team().isNeutral() || flag.team() == playerTeam) {
+                continue;
+            }
+            double dist = horizontalDistance(player.getX(), player.getZ(), flag.x() + 0.5D, flag.z() + 0.5D);
+            if (dist < minDist || dist > maxDist || dist >= bestDist) {
+                continue;
+            }
+            best = flag;
+            bestDist = dist;
+        }
+        return best;
+    }
+
+    /**
+     * Periodic martial-law upkeep (called about once a second from the server tick):
+     * martial law ends when the declaring player has logged out, changed dimension, or moved
+     * farther than {@code range + tolerance} from the flag. (Capture resets it in the block
+     * entity.) Returns whether anything changed, so the caller can request a territory sync.
+     */
+    public static boolean tickMartialLaw(MinecraftServer server) {
+        TeamData data = getData(server);
+        double outer = effectiveMartialLawRange(data) + effectiveMartialLawTolerance(data);
+        boolean changed = false;
+        for (TeamData.FlagRecord flag : data.flags()) {
+            if (!flag.martialLaw()) {
+                continue;
+            }
+            ServerPlayer activator = null;
+            String uuidText = flag.martialLawPlayer();
+            if (uuidText != null) {
+                try {
+                    activator = server.getPlayerList().getPlayer(UUID.fromString(uuidText));
+                } catch (IllegalArgumentException ignored) {
+                    activator = null;
+                }
+            }
+            boolean clear = activator == null;
+            boolean outOfRange = false;
+            if (activator != null) {
+                ResourceLocation dimension = ResourceLocation.tryParse(flag.dimension());
+                if (dimension == null || !activator.level().dimension().location().equals(dimension)) {
+                    clear = true;
+                } else if (horizontalDistance(activator.getX(), activator.getZ(),
+                        flag.x() + 0.5D, flag.z() + 0.5D) > outer) {
+                    clear = true;
+                    outOfRange = true;
+                }
+            }
+            if (clear) {
+                data.clearMartialLaw(flag.key());
+                changed = true;
+                if (outOfRange && activator != null) {
+                    activator.sendSystemMessage(Component.translatable("message.castleflag.martial_law_ended",
+                            flag.x(), flag.y(), flag.z()).withStyle(ChatFormatting.GOLD));
+                }
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * The enemy-territory block-break slowdown factor at a position for this player:
+     * {@code 0} outside enemy territory, otherwise the effective slowdown, reduced by
+     * {@link #MARTIAL_LAW_SLOWDOWN_REDUCTION} (clamped at 0) when any overlapping enemy
+     * flag is under martial law. Server-authoritative twin of the client calculation.
+     */
+    public static double territorySlowdownFor(ServerPlayer player, TeamData data, double x, double z) {
+        FlagTeam playerTeam = data.getTeam(player.getUUID());
+        if (playerTeam.isNeutral()) {
+            return 0.0D;
+        }
+        if (!(player.level() instanceof ServerLevel level)) {
+            return 0.0D;
+        }
+        double base = effectiveFlagAreaBlockBreakSlowdown(data);
+        if (base <= 0.0D) {
+            return 0.0D;
+        }
+        double radius = effectiveFlagAreaRadius(data);
+        double radiusSq = radius * radius;
+        boolean inside = false;
+        boolean martial = false;
+        for (FlagAnchor anchor : flagAnchors()) {
+            if (anchor.level() != level) {
+                continue;
+            }
+            double dx = x - (anchor.pos().getX() + 0.5D);
+            double dz = z - (anchor.pos().getZ() + 0.5D);
+            if (dx * dx + dz * dz > radiusSq) {
+                continue;
+            }
+            BlockState flagState = level.getBlockState(anchor.pos());
+            if (!(flagState.getBlock() instanceof CastleFlagBlock)) {
+                continue;
+            }
+            FlagTeam flagTeam = flagState.getValue(CastleFlagBlock.TEAM);
+            if (flagTeam.isNeutral() || flagTeam == playerTeam) {
+                continue;
+            }
+            inside = true;
+            TeamData.FlagRecord record = findFlagAt(data, level, anchor.pos());
+            if (record != null && record.martialLaw()) {
+                martial = true;
+            }
+        }
+        if (!inside) {
+            return 0.0D;
+        }
+        return martial ? Math.max(0.0D, base - MARTIAL_LAW_SLOWDOWN_REDUCTION) : base;
+    }
+
+    /** Client twin of {@link #territorySlowdownFor} using the synced territory state (anchors carry their martial-law state). */
+    public static double territorySlowdownForClient(Player player, double x, double z) {
+        FlagTeam playerTeam = teamFromScoreboard(player);
+        if (playerTeam.isNeutral()) {
+            return 0.0D;
+        }
+        double base = ClientTerritoryCache.slowdown();
+        if (base <= 0.0D) {
+            return 0.0D;
+        }
+        double radius = ClientTerritoryCache.radius();
+        if (radius < 0.0D) {
+            return 0.0D; // no sync received yet
+        }
+        double radiusSq = radius * radius;
+        ResourceLocation dimension = player.level().dimension().location();
+        boolean inside = false;
+        boolean martial = false;
+        for (ClientTerritoryCache.Anchor anchor : ClientTerritoryCache.anchors()) {
+            if (anchor.team().isNeutral() || anchor.team() == playerTeam) {
+                continue;
+            }
+            if (!anchor.dimension().equals(dimension)) {
+                continue;
+            }
+            double dx = x - (anchor.pos().getX() + 0.5D);
+            double dz = z - (anchor.pos().getZ() + 0.5D);
+            if (dx * dx + dz * dz <= radiusSq) {
+                inside = true;
+                if (anchor.martialLaw()) {
+                    martial = true;
+                }
+            }
+        }
+        if (!inside) {
+            return 0.0D;
+        }
+        return martial ? Math.max(0.0D, base - MARTIAL_LAW_SLOWDOWN_REDUCTION) : base;
     }
 
     public static Component describeDouble(double value) {

@@ -175,7 +175,25 @@ public final class CastleFlagCommands {
                                 .then(Commands.argument("slowdown", DoubleArgumentType.doubleArg(0.0D, 1.0D))
                                         .requires(source -> source.hasPermission(2))
                                         .executes(context -> setFlagAreaSlowdown(context.getSource(),
-                                                DoubleArgumentType.getDouble(context, "slowdown")))))));
+                                                DoubleArgumentType.getDouble(context, "slowdown")))))
+                        .then(Commands.literal("warRange")
+                                .executes(context -> showWarRange(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetWarRange(context.getSource())))
+                                .then(Commands.argument("range", DoubleArgumentType.doubleArg(0.5D, 100000.0D))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setWarRange(context.getSource(),
+                                                DoubleArgumentType.getDouble(context, "range")))))
+                        .then(Commands.literal("warTolerance")
+                                .executes(context -> showWarTolerance(context.getSource()))
+                                .then(Commands.literal("reset")
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> resetWarTolerance(context.getSource())))
+                                .then(Commands.argument("tolerance", DoubleArgumentType.doubleArg(0.0D, 100000.0D))
+                                        .requires(source -> source.hasPermission(2))
+                                        .executes(context -> setWarTolerance(context.getSource(),
+                                                DoubleArgumentType.getDouble(context, "tolerance")))))));
     }
 
     // ------------------------------------------------------------------ feedback helpers
@@ -283,6 +301,7 @@ public final class CastleFlagCommands {
                     + " parent=" + (flag.parentKey() == null ? "-" : flag.parentKey())
                     + " children=" + TeamService.childCount(data, flag.key())
                     + " sealed=" + flag.sealed()
+                    + " martial=" + flag.martialLaw()
                     + " block=" + TeamService.flagBlockStatus(flag, server)).withStyle(ChatFormatting.GRAY), false);
         }
         return flags.size();
@@ -460,6 +479,10 @@ public final class CastleFlagCommands {
                 TeamService.describeDouble(TeamService.effectiveFlagAreaRadius(data))), true);
         send(source, Component.translatable("commands.castleflag.config.flag_area_slowdown.effective",
                 TeamService.describeDouble(TeamService.effectiveFlagAreaBlockBreakSlowdown(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.war_range.effective",
+                TeamService.describeDouble(TeamService.effectiveMartialLawRange(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.war_tolerance.effective",
+                TeamService.describeDouble(TeamService.effectiveMartialLawTolerance(data))), true);
         return 1;
     }
 
@@ -710,6 +733,68 @@ public final class CastleFlagCommands {
         ModNetwork.requestSync();
         send(source, Component.translatable("commands.castleflag.config.flag_area_slowdown.reset_success",
                 TeamService.describeDouble(CastleFlagConfig.flagAreaBlockBreakSlowdown())), true);
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ martial law (goat horn)
+
+    private static int showWarRange(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        double override = data.getMartialLawRangeOverride();
+        send(source, Component.translatable("commands.castleflag.config.war_range.effective",
+                TeamService.describeDouble(TeamService.effectiveMartialLawRange(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                TeamService.describeDouble(CastleFlagConfig.martialLawRange())), true);
+        return 1;
+    }
+
+    private static int setWarRange(CommandSourceStack source, double range) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setMartialLawRangeOverride(range);
+        send(source, Component.translatable("commands.castleflag.config.war_range.set_success",
+                TeamService.describeDouble(range)), true);
+        return 1;
+    }
+
+    private static int resetWarRange(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setMartialLawRangeOverride(-1.0D);
+        send(source, Component.translatable("commands.castleflag.config.war_range.reset_success",
+                TeamService.describeDouble(CastleFlagConfig.martialLawRange())), true);
+        return 1;
+    }
+
+    private static int showWarTolerance(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        double override = data.getMartialLawToleranceOverride();
+        send(source, Component.translatable("commands.castleflag.config.war_tolerance.effective",
+                TeamService.describeDouble(TeamService.effectiveMartialLawTolerance(data))), true);
+        send(source, Component.translatable("commands.castleflag.config.source",
+                override >= 0
+                        ? Component.translatable("commands.castleflag.config.source_command")
+                        : Component.translatable("commands.castleflag.config.source_config")), true);
+        send(source, Component.translatable("commands.castleflag.config.config_value",
+                TeamService.describeDouble(CastleFlagConfig.martialLawTolerance())), true);
+        return 1;
+    }
+
+    private static int setWarTolerance(CommandSourceStack source, double tolerance) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setMartialLawToleranceOverride(tolerance);
+        send(source, Component.translatable("commands.castleflag.config.war_tolerance.set_success",
+                TeamService.describeDouble(tolerance)), true);
+        return 1;
+    }
+
+    private static int resetWarTolerance(CommandSourceStack source) {
+        TeamData data = TeamService.getData(source.getServer());
+        data.setMartialLawToleranceOverride(-1.0D);
+        send(source, Component.translatable("commands.castleflag.config.war_tolerance.reset_success",
+                TeamService.describeDouble(CastleFlagConfig.martialLawTolerance())), true);
         return 1;
     }
 }

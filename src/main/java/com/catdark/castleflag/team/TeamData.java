@@ -85,10 +85,20 @@ public class TeamData extends SavedData {
         private final int homeX;
         private final int homeZ;
         private final double homeRadius;
+        /**
+         * Martial law (declared with a goat horn at range by an enemy player): while active,
+         * the enemy-territory block-break slowdown on this flag is reduced. Ends when the
+         * flag is captured or the declaring player leaves the outer horn distance.
+         */
+        private boolean martialLaw;
+        /** UUID (serialized) of the player who declared martial law, or {@code null} when inactive. */
+        @Nullable
+        private String martialLawPlayer;
 
         FlagRecord(String dimension, int x, int y, int z, int tier, FlagTeam team, FlagTeam ownerTeam,
                    @Nullable String parentKey, boolean sealed,
-                   @Nullable String homeDimension, int homeX, int homeZ, double homeRadius) {
+                   @Nullable String homeDimension, int homeX, int homeZ, double homeRadius,
+                   boolean martialLaw, @Nullable String martialLawPlayer) {
             this.dimension = dimension;
             this.x = x;
             this.y = y;
@@ -102,6 +112,8 @@ public class TeamData extends SavedData {
             this.homeX = homeX;
             this.homeZ = homeZ;
             this.homeRadius = homeRadius;
+            this.martialLaw = martialLaw;
+            this.martialLawPlayer = martialLawPlayer;
         }
 
         public String dimension() {
@@ -165,10 +177,21 @@ public class TeamData extends SavedData {
             return homeDimension != null;
         }
 
+        /** Whether martial law is currently declared on this flag (see field doc). */
+        public boolean martialLaw() {
+            return martialLaw;
+        }
+
+        /** UUID (serialized) of the player who declared martial law, or {@code null} when inactive. */
+        @Nullable
+        public String martialLawPlayer() {
+            return martialLawPlayer;
+        }
+
         /** Copy of this record under a different parent (used when the parent flag relocates). */
         FlagRecord withParentKey(@Nullable String newParentKey) {
             return new FlagRecord(dimension, x, y, z, tier, team, ownerTeam, newParentKey, sealed,
-                    homeDimension, homeX, homeZ, homeRadius);
+                    homeDimension, homeX, homeZ, homeRadius, martialLaw, martialLawPlayer);
         }
 
         /** Unique flag key: dimension + lower-half position. */
@@ -210,6 +233,12 @@ public class TeamData extends SavedData {
 
     /** Runtime tier child max-radius override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config tierMaxRadius}. */
     private double tierMaxRadiusOverride = -1.0D;
+
+    /** Runtime martial-law horn range override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config warRange}. */
+    private double martialLawRangeOverride = -1.0D;
+
+    /** Runtime martial-law horn tolerance override in blocks, or {@code -1} when the config file value applies. Set via {@code /castleflag config warTolerance}. */
+    private double martialLawToleranceOverride = -1.0D;
 
     /**
      * Runtime placement-centre override (both coordinates, set together via
@@ -310,6 +339,26 @@ public class TeamData extends SavedData {
         FlagRecord flag = findFlag(key);
         if (flag != null && flag.team != team) {
             flag.team = team;
+            setDirty();
+        }
+    }
+
+    /** Declares martial law on a flag (the declaring player's serialized UUID is remembered for the range-exit reset). */
+    public void setMartialLaw(String key, String playerUuid) {
+        FlagRecord flag = findFlag(key);
+        if (flag != null && !flag.martialLaw) {
+            flag.martialLaw = true;
+            flag.martialLawPlayer = playerUuid;
+            setDirty();
+        }
+    }
+
+    /** Ends martial law on a flag (captured, or the declaring player left the outer distance / logged out). */
+    public void clearMartialLaw(String key) {
+        FlagRecord flag = findFlag(key);
+        if (flag != null && flag.martialLaw) {
+            flag.martialLaw = false;
+            flag.martialLawPlayer = null;
             setDirty();
         }
     }
@@ -452,6 +501,26 @@ public class TeamData extends SavedData {
         setDirty();
     }
 
+    /** Runtime martial-law horn range override in blocks, or {@code -1} when the config file value applies. */
+    public double getMartialLawRangeOverride() {
+        return martialLawRangeOverride;
+    }
+
+    public void setMartialLawRangeOverride(double override) {
+        this.martialLawRangeOverride = override;
+        setDirty();
+    }
+
+    /** Runtime martial-law horn tolerance override in blocks, or {@code -1} when the config file value applies. */
+    public double getMartialLawToleranceOverride() {
+        return martialLawToleranceOverride;
+    }
+
+    public void setMartialLawToleranceOverride(double override) {
+        this.martialLawToleranceOverride = override;
+        setDirty();
+    }
+
     /** Whether a runtime placement-centre override is set (see {@code /castleflag config center}). */
     public boolean hasCenterOverride() {
         return centerOverrideSet;
@@ -555,6 +624,12 @@ public class TeamData extends SavedData {
         if (tag.contains("tierMaxRadiusOverride")) {
             data.tierMaxRadiusOverride = tag.getDouble("tierMaxRadiusOverride");
         }
+        if (tag.contains("martialLawRangeOverride")) {
+            data.martialLawRangeOverride = tag.getDouble("martialLawRangeOverride");
+        }
+        if (tag.contains("martialLawToleranceOverride")) {
+            data.martialLawToleranceOverride = tag.getDouble("martialLawToleranceOverride");
+        }
         if (tag.contains("centerOverrideSet")) {
             data.centerOverrideSet = tag.getBoolean("centerOverrideSet");
             data.centerOverrideX = tag.getInt("centerOverrideX");
@@ -578,7 +653,9 @@ public class TeamData extends SavedData {
                         emptyToNull(flagTag.getString("homeDim")),
                         flagTag.getInt("homeX"),
                         flagTag.getInt("homeZ"),
-                        flagTag.getDouble("homeRadius")));
+                        flagTag.getDouble("homeRadius"),
+                        flagTag.getBoolean("martial"),
+                        emptyToNull(flagTag.getString("martialPlayer"))));
             }
         }
         ListTag players = tag.getList("players", Tag.TAG_COMPOUND);
@@ -617,6 +694,8 @@ public class TeamData extends SavedData {
         tag.putDouble("flagAreaSlowdownOverride", flagAreaSlowdownOverride);
         tag.putDouble("tierMinRadiusOverride", tierMinRadiusOverride);
         tag.putDouble("tierMaxRadiusOverride", tierMaxRadiusOverride);
+        tag.putDouble("martialLawRangeOverride", martialLawRangeOverride);
+        tag.putDouble("martialLawToleranceOverride", martialLawToleranceOverride);
         tag.putBoolean("centerOverrideSet", centerOverrideSet);
         tag.putInt("centerOverrideX", centerOverrideX);
         tag.putInt("centerOverrideZ", centerOverrideZ);
@@ -636,6 +715,8 @@ public class TeamData extends SavedData {
             flagTag.putInt("homeX", flag.homeX);
             flagTag.putInt("homeZ", flag.homeZ);
             flagTag.putDouble("homeRadius", flag.homeRadius);
+            flagTag.putBoolean("martial", flag.martialLaw);
+            flagTag.putString("martialPlayer", flag.martialLawPlayer == null ? "" : flag.martialLawPlayer);
             flagTags.add(flagTag);
         }
         tag.put("flags", flagTags);

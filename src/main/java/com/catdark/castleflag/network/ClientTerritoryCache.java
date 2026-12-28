@@ -20,7 +20,7 @@ import java.util.List;
  */
 public final class ClientTerritoryCache {
     /** One enemy/own flag as known by the client. */
-    public record Anchor(ResourceLocation dimension, BlockPos pos, FlagTeam team) {
+    public record Anchor(ResourceLocation dimension, BlockPos pos, FlagTeam team, boolean martialLaw) {
     }
 
     private static volatile List<Anchor> anchors = List.of();

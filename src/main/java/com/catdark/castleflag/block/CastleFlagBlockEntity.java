@@ -374,7 +374,8 @@ public class CastleFlagBlockEntity extends BlockEntity {
             return false;
         }
         ServerPlayer nearest = nearestTeamPlayerInTerritory(level, pos, data, transferTeam);
-        if (record == null || record.team() != transferTeam || nearest == null) {
+        // Martial law declared on this flag (war!) also interrupts the relocation.
+        if (record == null || record.team() != transferTeam || nearest == null || record.martialLaw()) {
             cancelTransfer(level, data);
             return false;
         }
@@ -480,6 +481,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         TeamData.FlagRecord record = TeamService.findFlagAt(data, level, pos);
         if (record != null) {
             TeamService.updateFlagTeamAt(data, level, pos, newTeam);
+            data.clearMartialLaw(record.key()); // martial law ends when the flag is taken
         }
 
         // Taking the enemy's main (tier 1) flag topples their whole kingdom: every flag the

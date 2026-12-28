@@ -21,7 +21,7 @@ import java.util.function.Supplier;
  */
 public final class TerritorySyncPacket {
     /** One flag anchor entry in the sync payload. */
-    public record Entry(ResourceLocation dimension, BlockPos pos, FlagTeam team) {
+    public record Entry(ResourceLocation dimension, BlockPos pos, FlagTeam team, boolean martialLaw) {
     }
 
     private final double radius;
@@ -86,6 +86,7 @@ public final class TerritorySyncPacket {
             buf.writeResourceLocation(entry.dimension());
             buf.writeBlockPos(entry.pos());
             buf.writeVarInt(entry.team().ordinal());
+            buf.writeBoolean(entry.martialLaw());
         }
     }
 
@@ -104,7 +105,8 @@ public final class TerritorySyncPacket {
             BlockPos pos = buf.readBlockPos();
             int teamOrdinal = buf.readVarInt();
             FlagTeam team = teamOrdinal >= 0 && teamOrdinal < teams.length ? teams[teamOrdinal] : FlagTeam.NEUTRAL;
-            anchors.add(new Entry(dimension, pos, team));
+            boolean martialLaw = buf.readBoolean();
+            anchors.add(new Entry(dimension, pos, team, martialLaw));
         }
         return new TerritorySyncPacket(radius, slowdown, captureRadius, maxDistance, centerX, centerZ, anchors);
     }
@@ -114,7 +116,7 @@ public final class TerritorySyncPacket {
         context.enqueueWork(() -> {
             List<ClientTerritoryCache.Anchor> anchors = new ArrayList<>(packet.anchors.size());
             for (Entry entry : packet.anchors) {
-                anchors.add(new ClientTerritoryCache.Anchor(entry.dimension(), entry.pos(), entry.team()));
+                anchors.add(new ClientTerritoryCache.Anchor(entry.dimension(), entry.pos(), entry.team(), entry.martialLaw()));
             }
             ClientTerritoryCache.replace(anchors, packet.radius, packet.slowdown, packet.captureRadius,
                     packet.maxDistance, packet.centerX, packet.centerZ);

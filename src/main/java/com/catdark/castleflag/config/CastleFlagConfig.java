@@ -91,6 +91,25 @@ public final class CastleFlagConfig {
                     "Can also be changed at runtime with /castleflag config flagAreaSlowdown <value>.")
             .defineInRange("flagArea.blockBreakSlowdown", 1.0D, 0.0D, 1.0D);
 
+    public static final ForgeConfigSpec.DoubleValue MARTIAL_LAW_RANGE = BUILDER
+            .comment("Distance (in blocks, horizontal) from the nearest enemy flag at which",
+                    "blowing a goat horn declares martial law on that flag: the horn must be",
+                    "used within this distance plus/minus the tolerance below. Martial law",
+                    "reduces the enemy-territory block-break slowdown on that flag by 20",
+                    "percentage points (never below 0) and ends when the flag is captured or",
+                    "the declaring player moves farther than range + tolerance from it.",
+                    "Can also be changed at runtime with /castleflag config warRange <value>.")
+            .defineInRange("flagMartialLaw.range", 1000.0D, 0.5D, 100000.0D);
+
+    public static final ForgeConfigSpec.DoubleValue MARTIAL_LAW_TOLERANCE = BUILDER
+            .comment("Tolerance (in blocks) around flagMartialLaw.range for declaring martial",
+                    "law with the goat horn: usable between range - tolerance and",
+                    "range + tolerance from the nearest enemy flag. The same outer bound",
+                    "(range + tolerance) is also where martial law ends when the declaring",
+                    "player walks away. 0 = the exact range only.",
+                    "Can also be changed at runtime with /castleflag config warTolerance <value>.")
+            .defineInRange("flagMartialLaw.tolerance", 200.0D, 0.0D, 100000.0D);
+
     public static final ForgeConfigSpec.IntValue TRANSFER_TIME_SECONDS = BUILDER
             .comment("Seconds a flag relocation (transfer from the flag info screen) takes.",
                     "While the timer runs, at least one player of the flag's team must stay inside the flag's",
@@ -159,5 +178,13 @@ public final class CastleFlagConfig {
 
     public static int transferTimeSeconds() {
         return TRANSFER_TIME_SECONDS.get();
+    }
+
+    public static double martialLawRange() {
+        return MARTIAL_LAW_RANGE.get();
+    }
+
+    public static double martialLawTolerance() {
+        return MARTIAL_LAW_TOLERANCE.get();
     }
 }
