@@ -31,6 +31,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.lang.ref.WeakReference;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
@@ -123,7 +124,21 @@ public final class TeamService {
      * Returns the (single, global) team registry. It always lives in the overworld data
      * storage, no matter which dimension the caller is in, so teams are global across dimensions.
      */
+    /** Last resolved registry, tied to its server instance (weakly, so a closed world can be GC'd). */
+    private record DataCache(WeakReference<MinecraftServer> serverRef, TeamData data) {
+    }
+
+    private static volatile DataCache lastDataCache;
+
     public static TeamData getData(MinecraftServer server) {
+        // Fast path: this runs per flag-tick and per block-break event, and resolving it
+        // through the level map + data-storage computeIfAbsent every call is pure overhead.
+        // The cache is keyed by server identity, so a different world (new server instance)
+        // always misses and re-resolves through the authoritative storage below.
+        DataCache cached = lastDataCache;
+        if (cached != null && cached.serverRef().get() == server) {
+            return cached.data();
+        }
         ServerLevel overworld = server.getLevel(Level.OVERWORLD);
         if (overworld == null) {
             throw new IllegalStateException("CastleFlag: overworld level is not loaded yet");
@@ -131,7 +146,9 @@ public final class TeamService {
         DimensionDataStorage storage = overworld.getDataStorage();
         // computeIfAbsent loads castleflag_teams.dat from disk on first access in this session
         // (or creates a fresh registry via TeamData::new when there is no file yet).
-        return storage.computeIfAbsent(TeamData::load, TeamData::new, DATA_NAME);
+        TeamData result = storage.computeIfAbsent(TeamData::load, TeamData::new, DATA_NAME);
+        lastDataCache = new DataCache(new WeakReference<>(server), result);
+        return result;
     }
 
     public static TeamData getData(ServerLevel level) {
@@ -418,9 +435,16 @@ public final class TeamService {
         }
     }
 
+    private static final String OVERWORLD_DIMENSION = "minecraft:overworld";
+
     /** Registry key for a flag whose lower half sits at {@code pos} in {@code level}. */
     public static String flagKey(ServerLevel level, BlockPos pos) {
-        return level.dimension().location() + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ();
+        // Overworld shortcut: flagKey runs on hot paths (every flag tick, territory checks),
+        // and the constant avoids a ResourceLocation toString per call there.
+        String dimension = level.dimension() == Level.OVERWORLD
+                ? OVERWORLD_DIMENSION
+                : level.dimension().location().toString();
+        return dimension + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ();
     }
 
     /**
@@ -527,7 +551,7 @@ public final class TeamService {
         double onlyParentDistance = 0.0D;
         int candidates = 0;
         boolean insideMaxTierZone = false;
-        for (TeamData.FlagRecord flag : data.flags()) {
+        for (TeamData.FlagRecord flag : data.flagsLive()) {
             if (!flag.dimension().equals(dimension) || flag.key().equals(selfKey)) {
                 continue;
             }
@@ -566,7 +590,7 @@ public final class TeamService {
             return new TierPlacement(onlyParent.tier() + 1, onlyParent.key(), TierBlockReason.NONE);
         }
         // Outside every zone: only a brand-new main flag fits here.
-        for (TeamData.FlagRecord flag : data.flags()) {
+        for (TeamData.FlagRecord flag : data.flagsLive()) {
             if (flag.dimension().equals(dimension) && flag.tier() == 1 && flag.ownerTeam() == flagTeam
                     && !flag.key().equals(selfKey)) {
                 return TierPlacement.blocked(TierBlockReason.TEAM_HAS_MAIN_FLAG);
@@ -890,7 +914,7 @@ public final class TeamService {
         String dimension = level.dimension().location().toString();
         TeamData.FlagRecord best = null;
         double bestDist = Double.MAX_VALUE;
-        for (TeamData.FlagRecord flag : data.flags()) {
+        for (TeamData.FlagRecord flag : data.flagsLive()) {
             if (!dimension.equals(flag.dimension()) || flag.team().isNeutral() || flag.team() == playerTeam) {
                 continue;
             }
@@ -914,7 +938,7 @@ public final class TeamService {
         TeamData data = getData(server);
         double outer = effectiveMartialLawRange(data) + effectiveMartialLawTolerance(data);
         boolean changed = false;
-        for (TeamData.FlagRecord flag : data.flags()) {
+        for (TeamData.FlagRecord flag : data.flagsLive()) {
             if (!flag.martialLaw()) {
                 continue;
             }
@@ -1121,10 +1145,14 @@ public final class TeamService {
         if (team == null) {
             return FlagTeam.NEUTRAL;
         }
-        for (FlagTeam flagTeam : FlagTeam.values()) {
-            if (flagTeam.scoreboardName() != null && flagTeam.scoreboardName().equals(team.getName())) {
-                return flagTeam;
-            }
+        // Direct comparisons instead of a values() scan (values() clones its array and
+        // this runs on every client block-break speed event).
+        String teamName = team.getName();
+        if (FlagTeam.TEAM_1.scoreboardName().equals(teamName)) {
+            return FlagTeam.TEAM_1;
+        }
+        if (FlagTeam.TEAM_2.scoreboardName().equals(teamName)) {
+            return FlagTeam.TEAM_2;
         }
         return FlagTeam.NEUTRAL;
     }

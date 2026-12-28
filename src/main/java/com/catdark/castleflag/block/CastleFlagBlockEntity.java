@@ -52,6 +52,12 @@ public class CastleFlagBlockEntity extends BlockEntity {
     private int transferTicksLeft = -1;
     private FlagTeam transferTeam = FlagTeam.NEUTRAL;
     private int tickCounter = 0;
+    /** Registry for this BE's level, resolved once (a BE never changes level or position). */
+    @Nullable
+    private TeamData cachedData;
+    /** This flag's registry key, built once (position is fixed for the BE's lifetime). */
+    @Nullable
+    private String cachedKey;
     /** Transient (not saved): whether the previous tick was progressing, to announce pauses only once. */
     private boolean wasProgressing = false;
 
@@ -178,7 +184,10 @@ public class CastleFlagBlockEntity extends BlockEntity {
             tickCounter = 0;
         }
 
-        TeamData data = TeamService.getData(level);
+        if (cachedData == null) {
+            cachedData = TeamService.getData(level);
+        }
+        TeamData data = cachedData;
 
         // Periodically drop registry records whose flag blocks are gone (orphans from older
         // bugs or world edits) so the child counts behind the capture gate stay honest.
@@ -188,7 +197,10 @@ public class CastleFlagBlockEntity extends BlockEntity {
         }
 
         FlagTeam flagTeam = state.getValue(CastleFlagBlock.TEAM);
-        TeamData.FlagRecord flagRecord = TeamService.findFlagAt(data, level, pos);
+        if (cachedKey == null) {
+            cachedKey = TeamService.flagKey(level, pos);
+        }
+        TeamData.FlagRecord flagRecord = data.findFlag(cachedKey);
 
         // The registry is the source of truth for who holds a registered flag. A distant
         // kingdom fall flips records without loading their chunks, so once a chunk (re)loads

@@ -207,6 +207,17 @@ public class TeamData extends SavedData {
     private final List<FlagRecord> flags = new ArrayList<>();
     /** Key index over {@link #flags} (mirrors list membership exactly) so lookups never scan the list. */
     private final Map<String, FlagRecord> flagsByKey = new HashMap<>();
+    /** Cached member counts, kept in sync by {@link #setTeam}/{@link #remove}/load so {@link #count} never scans. */
+    private int team1Count = 0;
+    private int team2Count = 0;
+
+    private void adjustTeamCount(FlagTeam team, int delta) {
+        if (team == FlagTeam.TEAM_1) {
+            team1Count += delta;
+        } else if (team == FlagTeam.TEAM_2) {
+            team2Count += delta;
+        }
+    }
 
     /**
      * Runtime distance-limit override set through {@code /castleflag config}.
@@ -273,16 +284,13 @@ public class TeamData extends SavedData {
 
     /** Number of players (online and offline) assigned to the given team. Neutral is never counted here. */
     public int count(FlagTeam team) {
-        if (team.isNeutral()) {
-            return 0;
+        if (team == FlagTeam.TEAM_1) {
+            return team1Count;
         }
-        int count = 0;
-        for (PlayerRecord record : records.values()) {
-            if (record.team == team) {
-                count++;
-            }
+        if (team == FlagTeam.TEAM_2) {
+            return team2Count;
         }
-        return count;
+        return 0;
     }
 
     /** UUIDs of all players in the given team, sorted by last known name for stable debug output. */
@@ -302,7 +310,7 @@ public class TeamData extends SavedData {
 
     /** Number of players that currently have a non-neutral team. */
     public int totalAssigned() {
-        return count(FlagTeam.TEAM_1) + count(FlagTeam.TEAM_2);
+        return team1Count + team2Count;
     }
 
     // ------------------------------------------------------------------ flags (tier tree)
@@ -310,6 +318,15 @@ public class TeamData extends SavedData {
     /** All registered flags (all dimensions), as a copy safe to iterate. */
     public List<FlagRecord> flags() {
         return new ArrayList<>(flags);
+    }
+
+    /**
+     * The live flag list for same-package read-only scans (placement resolution, martial-law
+     * upkeep): avoids a fresh copy per scan. Callers must not structurally modify the
+     * registry while iterating it.
+     */
+    List<FlagRecord> flagsLive() {
+        return flags;
     }
 
     /** The registered flag with the given key, or {@code null} (index lookup, no list scan). */
@@ -475,7 +492,9 @@ public class TeamData extends SavedData {
      */
     public void setTeam(UUID uuid, String name, FlagTeam team) {
         if (team.isNeutral()) {
-            if (records.remove(uuid) != null) {
+            PlayerRecord removed = records.remove(uuid);
+            if (removed != null) {
+                adjustTeamCount(removed.team, -1);
                 setDirty();
             }
             return;
@@ -483,7 +502,12 @@ public class TeamData extends SavedData {
         PlayerRecord record = records.get(uuid);
         if (record == null) {
             records.put(uuid, new PlayerRecord(name, team));
+            adjustTeamCount(team, 1);
         } else {
+            if (record.team != team) {
+                adjustTeamCount(record.team, -1);
+                adjustTeamCount(team, 1);
+            }
             record.lastKnownName = name;
             record.team = team;
         }
@@ -492,11 +516,13 @@ public class TeamData extends SavedData {
 
     /** Completely removes a player's record (used by the admin offline cleanup command). */
     public boolean remove(UUID uuid) {
-        boolean removed = records.remove(uuid) != null;
-        if (removed) {
+        PlayerRecord removed = records.remove(uuid);
+        if (removed != null) {
+            adjustTeamCount(removed.team, -1);
             setDirty();
+            return true;
         }
-        return removed;
+        return false;
     }
 
     // ------------------------------------------------------------------ distance override
@@ -729,6 +755,7 @@ public class TeamData extends SavedData {
             }
             FlagTeam team = FlagTeam.bySerializedName(playerTag.getString("team"));
             data.records.put(uuid, new PlayerRecord(name, team));
+            data.adjustTeamCount(team, 1);
         }
         LOGGER.info("CastleFlag: loaded team registry ({} player record(s), {} flag record(s))",
                 data.records.size(), data.flags.size());
