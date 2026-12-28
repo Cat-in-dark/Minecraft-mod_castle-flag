@@ -1043,7 +1043,6 @@ public final class TeamService {
         double radiusSq = radius * radius;
         ResourceLocation dimension = player.level().dimension().location();
         boolean inside = false;
-        boolean martial = false;
         for (ClientTerritoryCache.Anchor anchor : ClientTerritoryCache.anchors()) {
             if (anchor.team().isNeutral() || anchor.team() == playerTeam) {
                 continue;
@@ -1054,16 +1053,17 @@ public final class TeamService {
             double dx = x - (anchor.pos().getX() + 0.5D);
             double dz = z - (anchor.pos().getZ() + 0.5D);
             if (dx * dx + dz * dz <= radiusSq) {
-                inside = true;
                 if (anchor.martialLaw()) {
-                    martial = true;
+                    // Inside enemy territory under martial law: result decided (server twin does the same).
+                    return Math.max(0.0D, base - MARTIAL_LAW_SLOWDOWN_REDUCTION);
                 }
+                inside = true;
             }
         }
         if (!inside) {
             return 0.0D;
         }
-        return martial ? Math.max(0.0D, base - MARTIAL_LAW_SLOWDOWN_REDUCTION) : base;
+        return base;
     }
 
     public static Component describeDouble(double value) {

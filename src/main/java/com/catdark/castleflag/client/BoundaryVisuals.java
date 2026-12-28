@@ -163,12 +163,14 @@ public final class BoundaryVisuals {
                 drawPlacementWall(poseStack, camPos, level, centerX + 0.5D, centerZ + 0.5D, limit);
             }
             if (syncedCaptureRadius >= 0.0D) {
+                double playerX = mc.player.getX();
+                double playerZ = mc.player.getZ();
                 for (ClientTerritoryCache.Anchor anchor : syncedAnchors) {
                     if (!anchor.dimension().equals(dimLoc)) {
                         continue;
                     }
-                    double dx = mc.player.getX() - (anchor.pos().getX() + 0.5D);
-                    double dz = mc.player.getZ() - (anchor.pos().getZ() + 0.5D);
+                    double dx = playerX - (anchor.pos().getX() + 0.5D);
+                    double dz = playerZ - (anchor.pos().getZ() + 0.5D);
                     if (dx * dx + dz * dz > 1024.0D * 1024.0D) {
                         continue; // far beyond any render distance; would be pure fog anyway
                     }
