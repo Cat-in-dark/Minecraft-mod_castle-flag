@@ -6,6 +6,7 @@ import com.catdark.castleflag.network.ClientTerritoryCache;
 import com.catdark.castleflag.registry.ModBlocks;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -15,6 +16,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -876,6 +879,51 @@ public final class TeamService {
         double override = data.getFlagAreaSlowdownOverride();
         double value = override >= 0 ? override : CastleFlagConfig.flagAreaBlockBreakSlowdown();
         return Math.max(0.0D, Math.min(1.0D, value));
+    }
+
+    // ------------------------------------------------------------------ enemy-territory place whitelist
+
+    /** Item IDs (as written in the config list) that opposing-team players may place in enemy territory. */
+    public static List<String> placeWhitelist() {
+        return new ArrayList<>(CastleFlagConfig.flagAreaPlaceWhitelist());
+    }
+
+    /** Whether the item with this registry id is on the place-whitelist (config file, server side). */
+    public static boolean isPlaceWhitelisted(String itemId) {
+        return itemId != null && CastleFlagConfig.flagAreaPlaceWhitelist().contains(itemId);
+    }
+
+    /**
+     * Whether the block just placed by this player comes from a whitelisted item, so the
+     * enemy-territory build block must let it through. The placed item is normally still in
+     * the player's hand (both hands checked); as a fallback, any registered block item for
+     * this block whose id is whitelisted counts (placements not made from a held item).
+     */
+    public static boolean isWhitelistedPlacement(ServerPlayer player, Block placedBlock) {
+        ItemStack[] hands = {player.getMainHandItem(), player.getOffhandItem()};
+        for (ItemStack stack : hands) {
+            if (stack.getItem() instanceof BlockItem blockItem && blockItem.getBlock() == placedBlock) {
+                ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+                if (id != null && isPlaceWhitelisted(id.toString())) {
+                    return true;
+                }
+            }
+        }
+        for (Item item : BuiltInRegistries.ITEM) {
+            if (item instanceof BlockItem blockItem && blockItem.getBlock() == placedBlock) {
+                ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+                if (id != null && isPlaceWhitelisted(id.toString())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Client twin: whether this item is on the server-synced place-whitelist (see {@link ClientTerritoryCache}). */
+    public static boolean isPlaceWhitelistedClient(Item item) {
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+        return id != null && ClientTerritoryCache.isPlaceWhitelisted(id.toString());
     }
 
     // ------------------------------------------------------------------ martial law

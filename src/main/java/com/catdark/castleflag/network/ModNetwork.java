@@ -132,6 +132,7 @@ public final class ModNetwork {
                 TeamService.effectiveMaxDistance(data),
                 TeamService.effectiveCenterX(data),
                 TeamService.effectiveCenterZ(data),
-                entries);
+                entries,
+                TeamService.placeWhitelist());
     }
 }

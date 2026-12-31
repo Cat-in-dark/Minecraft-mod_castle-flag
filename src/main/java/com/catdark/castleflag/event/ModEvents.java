@@ -67,13 +67,16 @@ public final class ModEvents {
         }
         TeamData data = TeamService.getData(level);
 
-        // Territory build block: the opposing team cannot place anything (blocks, torches,
-        // fluids, even flags) inside a flag's territory. Checked by target position and for
-        // every placed block; neutral players are exempt, mirroring the break/storage rules.
-        // The client twin in onRightClickBlock cancels block-item placements before the
-        // packet is sent, so no ghost block flickers.
+        // Territory build block: the opposing team cannot place anything (blocks, fluids,
+        // even flags) inside a flag's territory - except items on the place-whitelist
+        // (config flagArea.placeWhitelist, torch-like light items by default; ladders,
+        // regular blocks and TNT stay blocked). Checked by target position and for every
+        // placed block; neutral players are exempt, mirroring the break/storage rules.
+        // The client twin in onRightClickBlock cancels non-whitelisted block-item
+        // placements before the packet is sent, so no ghost block flickers.
         if (TeamService.isInEnemyFlagTerritory(player, data,
-                event.getPos().getX() + 0.5D, event.getPos().getZ() + 0.5D)) {
+                event.getPos().getX() + 0.5D, event.getPos().getZ() + 0.5D)
+                && !TeamService.isWhitelistedPlacement(player, event.getPlacedBlock().getBlock())) {
             event.setCanceled(true);
             player.sendSystemMessage(Component.translatable("message.castleflag.territory_no_build")
                     .withStyle(ChatFormatting.RED));
@@ -322,7 +325,9 @@ public final class ModEvents {
         // in onEntityPlace). Without this the client would show a ghost block until the
         // server correction arrives. Like the LeftClickBlock guard, this stays silent.
         if (event.getEntity() != null && event.getEntity().level().isClientSide()) {
-            if (event.getItemStack().getItem() instanceof BlockItem
+            var heldItem = event.getItemStack().getItem();
+            if (heldItem instanceof BlockItem
+                    && !TeamService.isPlaceWhitelistedClient(heldItem)
                     && TeamService.isInEnemyFlagTerritoryClient(event.getEntity(),
                             event.getPos().getX() + 0.5D, event.getPos().getZ() + 0.5D)) {
                 event.setCanceled(true);

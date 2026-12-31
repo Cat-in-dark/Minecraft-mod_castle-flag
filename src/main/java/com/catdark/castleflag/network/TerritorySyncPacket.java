@@ -31,10 +31,11 @@ public final class TerritorySyncPacket {
     private final int centerX;
     private final int centerZ;
     private final List<Entry> anchors;
+    private final List<String> placeWhitelist;
 
     public TerritorySyncPacket(double radius, double slowdown, double captureRadius,
                                int maxDistance, int centerX, int centerZ,
-                               List<Entry> anchors) {
+                               List<Entry> anchors, List<String> placeWhitelist) {
         this.radius = radius;
         this.slowdown = slowdown;
         this.captureRadius = captureRadius;
@@ -42,6 +43,7 @@ public final class TerritorySyncPacket {
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.anchors = anchors;
+        this.placeWhitelist = placeWhitelist;
     }
 
     public double radius() {
@@ -74,6 +76,11 @@ public final class TerritorySyncPacket {
         return anchors;
     }
 
+    /** Item IDs whitelisted for placement in enemy territory (config list), for the client's prediction guard. */
+    public List<String> placeWhitelist() {
+        return placeWhitelist;
+    }
+
     public static void encode(TerritorySyncPacket packet, FriendlyByteBuf buf) {
         buf.writeDouble(packet.radius);
         buf.writeDouble(packet.slowdown);
@@ -87,6 +94,10 @@ public final class TerritorySyncPacket {
             buf.writeBlockPos(entry.pos());
             buf.writeVarInt(entry.team().ordinal());
             buf.writeBoolean(entry.martialLaw());
+        }
+        buf.writeVarInt(packet.placeWhitelist.size());
+        for (String itemId : packet.placeWhitelist) {
+            buf.writeUtf(itemId);
         }
     }
 
@@ -108,7 +119,13 @@ public final class TerritorySyncPacket {
             boolean martialLaw = buf.readBoolean();
             anchors.add(new Entry(dimension, pos, team, martialLaw));
         }
-        return new TerritorySyncPacket(radius, slowdown, captureRadius, maxDistance, centerX, centerZ, anchors);
+        int whitelistSize = buf.readVarInt();
+        List<String> placeWhitelist = new ArrayList<>(whitelistSize);
+        for (int i = 0; i < whitelistSize; i++) {
+            placeWhitelist.add(buf.readUtf());
+        }
+        return new TerritorySyncPacket(radius, slowdown, captureRadius, maxDistance, centerX, centerZ,
+                anchors, placeWhitelist);
     }
 
     public static void handle(TerritorySyncPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
@@ -119,7 +136,7 @@ public final class TerritorySyncPacket {
                 anchors.add(new ClientTerritoryCache.Anchor(entry.dimension(), entry.pos(), entry.team(), entry.martialLaw()));
             }
             ClientTerritoryCache.replace(anchors, packet.radius, packet.slowdown, packet.captureRadius,
-                    packet.maxDistance, packet.centerX, packet.centerZ);
+                    packet.maxDistance, packet.centerX, packet.centerZ, packet.placeWhitelist);
         });
         context.setPacketHandled(true);
     }

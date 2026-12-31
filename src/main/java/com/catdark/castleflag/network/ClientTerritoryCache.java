@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Client-side copy of the server's flag-territory state (flag anchors plus the effective
@@ -30,13 +31,16 @@ public final class ClientTerritoryCache {
     private static volatile int placementLimit = -1;
     private static volatile int placementCenterX = 0;
     private static volatile int placementCenterZ = 0;
+    /** Item IDs the server allows placing inside enemy territory (config whitelist), synced with the territory state. */
+    private static volatile Set<String> placeWhitelist = Set.of();
 
     private ClientTerritoryCache() {
     }
 
     public static synchronized void replace(List<Anchor> newAnchors, double newRadius, double newSlowdown,
                                             double newCaptureRadius,
-                                            int newPlacementLimit, int newCenterX, int newCenterZ) {
+                                            int newPlacementLimit, int newCenterX, int newCenterZ,
+                                            List<String> newPlaceWhitelist) {
         anchors = List.copyOf(newAnchors);
         radius = newRadius;
         slowdown = newSlowdown;
@@ -44,6 +48,7 @@ public final class ClientTerritoryCache {
         placementLimit = newPlacementLimit;
         placementCenterX = newCenterX;
         placementCenterZ = newCenterZ;
+        placeWhitelist = Set.copyOf(newPlaceWhitelist);
     }
 
     public static void clear() {
@@ -54,6 +59,12 @@ public final class ClientTerritoryCache {
         placementLimit = -1;
         placementCenterX = 0;
         placementCenterZ = 0;
+        placeWhitelist = Set.of();
+    }
+
+    /** Whether this item id is on the server-synced enemy-territory place-whitelist. */
+    public static boolean isPlaceWhitelisted(String itemId) {
+        return itemId != null && placeWhitelist.contains(itemId);
     }
 
     public static List<Anchor> anchors() {

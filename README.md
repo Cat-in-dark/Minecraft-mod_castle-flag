@@ -115,7 +115,8 @@
   В чужой территории игрок противоположной команды ломает блоки медленнее.
   Множитель замедления (`flagArea.blockBreakSlowdown`): 1.0 — ломать нельзя совсем, включая инстамайн; 0.5 — вдвое медленнее; 0.0 — без эффекта.
   Открыть хранилища в чужой территории нельзя. Запрет действует на блоки с item-handler: сундуки, бочки, шалкеры, печи и подобное.
-  Строить в чужой территории запрещено. Запрет действует на блоки, факелы, жидкости и флаги.
+  Строить в чужой территории запрещено. Запрет действует на блоки, жидкости и флаги.
+  Исключение: предметы из белого списка (`flagArea.placeWhitelist`). По умолчанию в списке только источники света, которые ставят рукой: факелы, фонари и свечи. Лестницы, обычные блоки и динамит в списке по умолчанию отсутствуют. Список можно изменить в конфиге.
   Проверка выполняется по ячейке установки.
   Клиент отменяет попытку установки блоком до отправки пакета. Призрачных блоков не возникает.
   Настройка: конфиг или команды `flagAreaRadius` / `flagAreaSlowdown`.
@@ -211,6 +212,33 @@ radius = 150.0
 # Замедление ломания в чужой территории для игрока противоположной команды.
 # 1.0: ломать нельзя совсем. 0.5: вдвое медленнее. 0.0: без эффекта.
 blockBreakSlowdown = 1.0
+# Предметы, которые можно ставить в чужой территории. Идентификаторы вида namespace:path.
+# По умолчанию: факелы, фонари и свечи. Обычные блоки, лестницы и динамит запрещены.
+# Пустой список: ставить в чужой территории нельзя ничего.
+placeWhitelist = [
+    "minecraft:torch",
+    "minecraft:soul_torch",
+    "minecraft:redstone_torch",
+    "minecraft:lantern",
+    "minecraft:soul_lantern",
+    "minecraft:candle",
+    "minecraft:white_candle",
+    "minecraft:orange_candle",
+    "minecraft:magenta_candle",
+    "minecraft:light_blue_candle",
+    "minecraft:yellow_candle",
+    "minecraft:lime_candle",
+    "minecraft:pink_candle",
+    "minecraft:gray_candle",
+    "minecraft:light_gray_candle",
+    "minecraft:cyan_candle",
+    "minecraft:purple_candle",
+    "minecraft:blue_candle",
+    "minecraft:brown_candle",
+    "minecraft:green_candle",
+    "minecraft:red_candle",
+    "minecraft:black_candle"
+]
 
 [flagMartialLaw]
 # Дальность объявления военного положения рогом, блоки по горизонтали от ближайшего вражеского флага.

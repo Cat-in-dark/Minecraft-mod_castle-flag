@@ -2,6 +2,8 @@ package com.catdark.castleflag.config;
 
 import net.minecraftforge.common.ForgeConfigSpec;
 
+import java.util.List;
+
 /**
  * Server-side configuration ({@code <world>/serverconfig/castleflag-server.toml}).
  * <p>
@@ -91,6 +93,38 @@ public final class CastleFlagConfig {
                     "Can also be changed at runtime with /castleflag config flagAreaSlowdown <value>.")
             .defineInRange("flagArea.blockBreakSlowdown", 1.0D, 0.0D, 1.0D);
 
+    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> FLAG_AREA_PLACE_WHITELIST = BUILDER
+            .comment("Item IDs (namespace:path) that players of the opposing team MAY still place inside an enemy",
+                    "flag's territory, even though building there is otherwise blocked. Defaults to torch-like light",
+                    "items you place by hand (torches, lanterns, candles). Regular blocks, ladders and TNT are NOT",
+                    "suitable defaults. Add item IDs here to allow more (for example \"minecraft:lever\"); an empty",
+                    "list allows nothing. The list is synced to clients with the territory state, so edits reach",
+                    "online players at their next sync (for example on re-login).",
+                    "Note: existing worlds keep the list already written into their serverconfig file.")
+            .defineListAllowEmpty("flagArea.placeWhitelist", List.of(
+                    "minecraft:torch",
+                    "minecraft:soul_torch",
+                    "minecraft:redstone_torch",
+                    "minecraft:lantern",
+                    "minecraft:soul_lantern",
+                    "minecraft:candle",
+                    "minecraft:white_candle",
+                    "minecraft:orange_candle",
+                    "minecraft:magenta_candle",
+                    "minecraft:light_blue_candle",
+                    "minecraft:yellow_candle",
+                    "minecraft:lime_candle",
+                    "minecraft:pink_candle",
+                    "minecraft:gray_candle",
+                    "minecraft:light_gray_candle",
+                    "minecraft:cyan_candle",
+                    "minecraft:purple_candle",
+                    "minecraft:blue_candle",
+                    "minecraft:brown_candle",
+                    "minecraft:green_candle",
+                    "minecraft:red_candle",
+                    "minecraft:black_candle"), element -> element instanceof String);
+
     public static final ForgeConfigSpec.DoubleValue MARTIAL_LAW_RANGE = BUILDER
             .comment("Distance (in blocks, horizontal) from the nearest enemy flag at which",
                     "blowing a goat horn declares martial law on that flag: the horn must be",
@@ -174,6 +208,11 @@ public final class CastleFlagConfig {
 
     public static double flagAreaBlockBreakSlowdown() {
         return FLAG_AREA_BLOCK_BREAK_SLOWDOWN.get();
+    }
+
+    /** Item IDs whitelisted for placement inside enemy flag territory (see {@code flagArea.placeWhitelist}). */
+    public static List<? extends String> flagAreaPlaceWhitelist() {
+        return FLAG_AREA_PLACE_WHITELIST.get();
     }
 
     public static int transferTimeSeconds() {
