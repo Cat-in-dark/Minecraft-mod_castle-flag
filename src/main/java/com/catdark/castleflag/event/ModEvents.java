@@ -16,6 +16,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
@@ -344,6 +345,10 @@ public final class ModEvents {
                 if (TeamService.isInEnemyFlagTerritoryClient(event.getEntity(),
                         target.getX() + 0.5D, target.getZ() + 0.5D)) {
                     event.setCanceled(true);
+                    // FAIL, not the default PASS cancellation result: PASS would let the
+                    // client fall through to Item.use(), and BucketItem.use() raycasts and
+                    // pours by itself - the cancel must stop the whole interaction chain.
+                    event.setCancellationResult(InteractionResult.FAIL);
                 }
             }
             return;
@@ -368,6 +373,10 @@ public final class ModEvents {
             if (TeamService.isInEnemyFlagTerritory(player, data,
                     target.getX() + 0.5D, target.getZ() + 0.5D)) {
                 event.setCanceled(true);
+                // FAIL, not the default PASS cancellation result: with PASS the server
+                // falls through to Item.use(), and BucketItem.use() raycasts and pours
+                // by itself - the cancel must stop the whole interaction chain.
+                event.setCancellationResult(InteractionResult.FAIL);
                 player.sendSystemMessage(Component.translatable("message.castleflag.territory_no_build")
                         .withStyle(ChatFormatting.RED));
                 return;
