@@ -13,6 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
@@ -89,7 +90,7 @@ public class GenerationScreen extends Screen {
     }
 
     private int generationContentY() {
-        return panelY() + 58;
+        return panelY() + 56;
     }
 
     private int storageGridX() {
@@ -151,7 +152,7 @@ public class GenerationScreen extends Screen {
         for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
             final String itemId = def.itemId();
             int x = px + 8 + (index % 2) * (colW + 4);
-            int y = contentY + (index / 2) * 18;
+            int y = contentY + (index / 2) * 20;
             index++;
             boolean qualityLocked = state.levelOf(GenerationCatalog.Upgrade.QUALITY)
                     < GenerationCatalog.requiredQuality(def.category());
@@ -163,7 +164,7 @@ public class GenerationScreen extends Screen {
             if (unlocked) {
                 Button toggle = Button.builder(Component.literal(selected ? "-" : "+"), button ->
                                 sendAction(GenerationActionPacket.ACTION_TOGGLE_RESOURCE, itemId, 0))
-                        .bounds(x, y, 18, 18)
+                        .bounds(x, y + 1, 18, 18)
                         .build();
                 toggle.active = selected || state.selected().size() < state.slotLimit();
                 addRenderableWidget(toggle);
@@ -171,7 +172,7 @@ public class GenerationScreen extends Screen {
                 Button unlock = Button.builder(
                                 Component.translatable("screen.castleflag.generation.unlock"), button ->
                                 sendAction(GenerationActionPacket.ACTION_UNLOCK_RESOURCE, itemId, 0))
-                        .bounds(x + colW - 56, y, 56, 18)
+                        .bounds(x + colW - 56, y + 1, 56, 18)
                         .build();
                 unlock.active = canAfford(def.unlockCost());
                 addRenderableWidget(unlock);
@@ -370,22 +371,23 @@ public class GenerationScreen extends Screen {
         int index = 0;
         for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
             int x = px + 8 + (index % 2) * (colW + 4);
-            int y = contentY + (index / 2) * 18;
+            int y = contentY + (index / 2) * 20;
             index++;
             String name = nameOf(def.itemId()) + " x" + formatMultiplier(def.multiplier());
             int requiredQuality = GenerationCatalog.requiredQuality(def.category());
             if (quality < requiredQuality) {
-                graphics.drawString(this.font, name, x + 22, y + 5, 0xFF808080);
+                // Two-line row: name on line 1, the quality requirement below it.
+                graphics.drawString(this.font, name, x + 22, y + 2, 0xFF808080);
                 String req = Component.translatable(
                         "screen.castleflag.generation.requires_quality", requiredQuality).getString();
-                graphics.drawString(this.font, req, x + colW - this.font.width(req), y + 5, 0xFF808080);
+                graphics.drawString(this.font, req, x + 22, y + 11, 0xFF808080);
                 continue;
             }
-            graphics.drawString(this.font, name, x + 22, y + 5, categoryColor(def.category()));
+            graphics.drawString(this.font, name, x + 22, y + 2, categoryColor(def.category()));
             if (!state.unlocked().contains(def.itemId())) {
+                // The unlock cost goes on the second line so it can never overlap the name.
                 String costText = costSummary(def.unlockCost());
-                graphics.drawString(this.font, costText,
-                        x + colW - 60 - this.font.width(costText), y + 5, 0xFFFFAA00);
+                graphics.drawString(this.font, costText, x + 22, y + 11, 0xFFFFAA00);
             }
         }
     }
@@ -515,7 +517,26 @@ public class GenerationScreen extends Screen {
         if (id == null) {
             return itemId;
         }
-        @Nullable Item item = BuiltInRegistries.ITEM.get(id);
-        return item == null ? itemId : Component.translatable(item.getDescriptionId()).getString();
+        // getOptional (not get): the item registry is a DefaultedRegistry whose get()
+        // returns AIR for unknown ids, which must never leak into the UI as "Air".
+        @Nullable Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+        if (item == null || item == Items.AIR) {
+            return readablePath(id.getPath());
+        }
+        return Component.translatable(item.getDescriptionId()).getString();
+    }
+
+    /** "nether_quartz" -> "Nether Quartz" (fallback display name when the registry has no such item). */
+    private static String readablePath(String path) {
+        StringBuilder builder = new StringBuilder();
+        for (String word : path.split("_")) {
+            if (builder.length() > 0) {
+                builder.append(' ');
+            }
+            if (!word.isEmpty()) {
+                builder.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
+            }
+        }
+        return builder.toString();
     }
 }

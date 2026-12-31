@@ -8,6 +8,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraftforge.network.NetworkEvent;
 
 import javax.annotation.Nullable;
@@ -188,8 +189,9 @@ public final class GenerationStatePacket {
         if (id == null) {
             return ItemStack.EMPTY;
         }
-        @Nullable Item item = BuiltInRegistries.ITEM.get(id);
-        return item == null ? ItemStack.EMPTY : new ItemStack(item, count);
+        // getOptional (not get): the DefaultedRegistry get() returns AIR for unknown ids.
+        @Nullable Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+        return item == null || item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item, count);
     }
 
     private static void writeStringList(FriendlyByteBuf buf, List<String> values) {

@@ -27,6 +27,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -455,8 +456,10 @@ public class CastleFlagBlockEntity extends BlockEntity {
         if (id == null) {
             return 0;
         }
-        var item = BuiltInRegistries.ITEM.get(id);
-        if (item == null) {
+        // getOptional (not get): the DefaultedRegistry get() would hand back AIR for an
+        // unknown id, and air must never be produced into storage.
+        var item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+        if (item == null || item == Items.AIR) {
             return 0;
         }
         int remaining = amount;
