@@ -6,6 +6,7 @@ import com.catdark.castleflag.network.TransferRequestPacket;
 import com.catdark.castleflag.team.FlagTeam;
 import com.catdark.castleflag.team.TeamService;
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -44,6 +45,12 @@ public class FlagInfoScreen extends Screen {
     private final int centerZ;
     /** Info lines, built once on first render (render runs per frame while the screen is open). */
     private List<Component> lines;
+    /** Wall-clock time the info packet was received (the transfer countdown extrapolates from it). */
+    private final long openedMillis;
+    /** The relocate button (its label shows the live transfer countdown while one runs). */
+    private Button transferButton;
+    /** Transfer seconds currently shown on the button (-1 = label not applied yet). */
+    private int lastShownTransferSeconds = -1;
 
     public FlagInfoScreen(int tier, FlagTeam currentTeam, FlagTeam ownerTeam, boolean sealed,
                           ResourceLocation dimension, BlockPos pos, int transferSecondsLeft,
@@ -62,6 +69,13 @@ public class FlagInfoScreen extends Screen {
         this.maxDistance = maxDistance;
         this.centerX = centerX;
         this.centerZ = centerZ;
+        this.openedMillis = Util.getMillis();
+    }
+
+    /** Transfer seconds left right now, extrapolated from the packet receipt time. */
+    private int displayedTransferSecondsLeft() {
+        long elapsed = (Util.getMillis() - this.openedMillis) / 1000L;
+        return (int) Math.max(0L, (long) this.transferSecondsLeft - elapsed);
     }
 
     /** Informational only: the world keeps running while the screen is open (no singleplayer pause). */
@@ -85,10 +99,11 @@ public class FlagInfoScreen extends Screen {
         int centerX = this.width / 2;
         int panelY = this.height / 2 - PANEL_HEIGHT / 2;
 
-        boolean transferring = this.transferSecondsLeft >= 0;
+        int shownSeconds = displayedTransferSecondsLeft();
+        boolean transferring = shownSeconds > 0;
         Component transferLabel = transferring
                 ? Component.translatable("screen.castleflag.flag_info.transfer_in_progress",
-                        TeamService.formatTransferTime(this.transferSecondsLeft))
+                        TeamService.formatTransferTime(shownSeconds))
                 : Component.translatable("screen.castleflag.flag_info.transfer");
         Button transferButton = Button.builder(transferLabel, button -> {
                     ModNetwork.requestTransfer(new TransferRequestPacket(this.dimension, this.pos));
@@ -97,6 +112,8 @@ public class FlagInfoScreen extends Screen {
                 .bounds(centerX - 100, panelY + PANEL_HEIGHT - 48, 200, 20)
                 .build();
         transferButton.active = !transferring; // 1.20.1 widgets expose `active` as a field, not a builder option
+        this.transferButton = transferButton;
+        this.lastShownTransferSeconds = shownSeconds;
         addRenderableWidget(transferButton);
 
         boolean showingBoundaries = BoundaryVisuals.isShowing(this.dimension, this.pos);
@@ -132,6 +149,24 @@ public class FlagInfoScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         this.renderBackground(graphics);
+
+        // Live transfer countdown on the relocate button (extrapolated from the packet).
+        if (this.transferButton != null) {
+            int remaining = displayedTransferSecondsLeft();
+            if (remaining != this.lastShownTransferSeconds) {
+                this.lastShownTransferSeconds = remaining;
+                if (remaining > 0) {
+                    this.transferButton.setMessage(Component.translatable(
+                            "screen.castleflag.flag_info.transfer_in_progress",
+                            TeamService.formatTransferTime(remaining)));
+                } else {
+                    // Countdown reached zero: the transfer has completed or been
+                    // interrupted - offer a fresh relocate (the server re-validates).
+                    this.transferButton.setMessage(Component.translatable("screen.castleflag.flag_info.transfer"));
+                    this.transferButton.active = true;
+                }
+            }
+        }
 
         int centerX = this.width / 2;
         int panelX = centerX - PANEL_WIDTH / 2;

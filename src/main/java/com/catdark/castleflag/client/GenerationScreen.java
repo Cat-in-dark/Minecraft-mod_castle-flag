@@ -1,9 +1,11 @@
 package com.catdark.castleflag.client;
 
 import com.catdark.castleflag.network.GenerationActionPacket;
+import com.catdark.castleflag.network.GenerationOpenRequestPacket;
 import com.catdark.castleflag.network.GenerationStatePacket;
 import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.team.GenerationCatalog;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -17,6 +19,7 @@ import net.minecraft.world.item.Items;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -37,6 +40,8 @@ public class GenerationScreen extends Screen {
     private static final int SLOT_COLS = 9;
     /** Height of one resource row in the generation list (name line + cost line + spacing). */
     private static final int RESOURCE_ROW_HEIGHT = 34;
+    /** How often the open screen asks the server for a fresh snapshot (timers/storage stay live). */
+    private static final long REFRESH_INTERVAL_MILLIS = 2000L;
 
     private GenerationStatePacket state;
     private int page = PAGE_GENERATION;
@@ -44,12 +49,27 @@ public class GenerationScreen extends Screen {
     private int generationScrollRow = 0;
     /** Localized item names by registry id, resolved once (catalog and cost items). */
     private final Map<String, String> itemNames = new HashMap<>();
+    /** Render-only icon stacks by resource id, resolved once. */
+    private final Map<String, ItemStack> itemIcons = new HashMap<>();
+    /** Wall-clock time the current snapshot was received (the cycle countdown extrapolates from it). */
+    private long stateReceivedMillis;
+    /** Wall-clock time of the last periodic refresh request sent to the server. */
+    private long lastRefreshRequestMillis;
 
     public GenerationScreen(GenerationStatePacket state) {
         super(Component.translatable("screen.castleflag.generation.title"));
         this.state = state;
+        this.stateReceivedMillis = Util.getMillis();
+        this.lastRefreshRequestMillis = this.stateReceivedMillis;
         for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
             itemNames.put(def.itemId(), displayNameOf(def.itemId()));
+            ResourceLocation id = ResourceLocation.tryParse(def.itemId());
+            if (id != null) {
+                Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+                if (item != null && item != Items.AIR) {
+                    this.itemIcons.put(def.itemId(), new ItemStack(item));
+                }
+            }
         }
     }
 
@@ -64,9 +84,61 @@ public class GenerationScreen extends Screen {
     }
 
     private void updateState(GenerationStatePacket packet) {
+        // Periodic refreshes arrive every couple of seconds; only rebuild the widgets when
+        // something structural changed (levels, storage, unlocks, costs, status). A snapshot
+        // that differs only in the countdown just swaps the data - the timer text extrapolates.
+        boolean rebuild = !hasSameStructure(packet);
         this.state = packet;
-        this.clearWidgets();
-        this.init();
+        this.stateReceivedMillis = Util.getMillis();
+        if (rebuild) {
+            this.clearWidgets();
+            this.init();
+        }
+    }
+
+    /** Structural snapshot comparison (the cycle countdown is intentionally excluded). */
+    private boolean hasSameStructure(GenerationStatePacket other) {
+        GenerationStatePacket current = this.state;
+        for (GenerationCatalog.Upgrade upgrade : GenerationCatalog.Upgrade.values()) {
+            if (current.levelOf(upgrade) != other.levelOf(upgrade)
+                    || !current.costOf(upgrade).equals(other.costOf(upgrade))) {
+                return false;
+            }
+        }
+        if (current.slotLimit() != other.slotLimit()
+                || current.storageSlotsPerLevel() != other.storageSlotsPerLevel()
+                || current.status() != other.status()) {
+            return false;
+        }
+        if (!new HashSet<>(current.unlocked()).equals(new HashSet<>(other.unlocked()))
+                || !current.selected().equals(other.selected())) {
+            return false;
+        }
+        return storageEquals(current.storage(), other.storage());
+    }
+
+    private static boolean storageEquals(List<ItemStack> a, List<ItemStack> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            ItemStack x = a.get(i);
+            ItemStack y = b.get(i);
+            if (x.isEmpty() || y.isEmpty()) {
+                if (x.isEmpty() != y.isEmpty()) {
+                    return false;
+                }
+            } else if (!ItemStack.matches(x, y) || x.getCount() != y.getCount()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Seconds until the next cycle, extrapolated from the snapshot receipt time. */
+    private int displayedCycleSeconds() {
+        long elapsed = (Util.getMillis() - this.stateReceivedMillis) / 1000L;
+        return (int) Math.max(0L, (long) this.state.cycleSecondsLeft() - elapsed);
     }
 
     /** Informational only: the world keeps running while the screen is open (no singleplayer pause). */
@@ -78,7 +150,7 @@ public class GenerationScreen extends Screen {
     // ------------------------------------------------------------------ layout
 
     private int panelW() {
-        return Math.min(360, Math.max(160, this.width - 16));
+        return Math.min(440, Math.max(160, this.width - 16));
     }
 
     private int panelH() {
@@ -350,6 +422,14 @@ public class GenerationScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        // Keep the open screen live: the server re-sends a snapshot every couple of
+        // seconds (generation cycles, storage filling, purchases by teammates).
+        long now = Util.getMillis();
+        if (now - this.lastRefreshRequestMillis >= REFRESH_INTERVAL_MILLIS) {
+            this.lastRefreshRequestMillis = now;
+            ModNetwork.requestGenerationOpen(new GenerationOpenRequestPacket(state.dimension(), state.pos()));
+        }
+
         this.renderBackground(graphics);
 
         int px = panelX();
@@ -362,13 +442,13 @@ public class GenerationScreen extends Screen {
         switch (this.page) {
             case PAGE_STORAGE -> renderStoragePage(graphics, mouseX, mouseY);
             case PAGE_UPGRADES -> renderUpgradesPage(graphics);
-            default -> renderGenerationPage(graphics);
+            default -> renderGenerationPage(graphics, mouseX, mouseY);
         }
 
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
-    private void renderGenerationPage(GuiGraphics graphics) {
+    private void renderGenerationPage(GuiGraphics graphics, int mouseX, int mouseY) {
         int px = panelX();
         int py = panelY();
         int pw = panelW();
@@ -378,7 +458,7 @@ public class GenerationScreen extends Screen {
         switch (state.status()) {
             case RUNNING -> {
                 statusText = Component.translatable("screen.castleflag.generation.status_running",
-                        state.cycleSecondsLeft());
+                        displayedCycleSeconds());
                 statusColor = 0xFF55FF55;
             }
             case NO_RESOURCES -> {
@@ -406,6 +486,7 @@ public class GenerationScreen extends Screen {
         int colW = (pw - 16 - 4) / 2;
         int quality = state.levelOf(GenerationCatalog.Upgrade.QUALITY);
         int visibleRows = visibleGenerationRows();
+        ItemStack hoveredIcon = null;
         int index = 0;
         for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
             int row = index / 2;
@@ -416,22 +497,44 @@ public class GenerationScreen extends Screen {
             }
             int x = px + 8 + col * (colW + 4);
             int y = contentY + (row - this.generationScrollRow) * RESOURCE_ROW_HEIGHT;
+
+            // Row frame behind the icon/text (buttons render on top of it later).
+            int cellY = y + 3;
+            int cellH = RESOURCE_ROW_HEIGHT - 6;
+            graphics.fill(x, cellY, x + colW, cellY + cellH, 0xE61A1A1A);
+            graphics.fill(x, cellY, x + colW, cellY + 1, 0xFF6E6E6E);
+            graphics.fill(x, cellY + cellH - 1, x + colW, cellY + cellH, 0xFF6E6E6E);
+            graphics.fill(x, cellY, x + 1, cellY + cellH, 0xFF6E6E6E);
+            graphics.fill(x + colW - 1, cellY, x + colW, cellY + cellH, 0xFF6E6E6E);
+
+            ItemStack icon = this.itemIcons.get(def.itemId());
+            if (icon != null) {
+                graphics.renderItem(icon, x + 21, y + 9);
+                if (mouseX >= x + 21 && mouseX < x + 37 && mouseY >= y + 9 && mouseY < y + 25) {
+                    hoveredIcon = icon;
+                }
+            }
+
             String name = nameOf(def.itemId()) + " x" + formatMultiplier(def.multiplier());
             int requiredQuality = GenerationCatalog.requiredQuality(def.category());
             if (quality < requiredQuality) {
                 // Two-line row: name on line 1, the quality requirement below it.
-                graphics.drawString(this.font, name, x + 22, y + 6, 0xFF808080);
+                graphics.drawString(this.font, name, x + 41, y + 6, 0xFF808080);
                 String req = Component.translatable(
                         "screen.castleflag.generation.requires_quality", requiredQuality).getString();
-                graphics.drawString(this.font, req, x + 22, y + 18, 0xFF808080);
+                graphics.drawString(this.font, req, x + 41, y + 18, 0xFF808080);
                 continue;
             }
-            graphics.drawString(this.font, name, x + 22, y + 6, categoryColor(def.category()));
+            graphics.drawString(this.font, name, x + 41, y + 6, categoryColor(def.category()));
             if (!state.unlocked().contains(def.itemId())) {
                 // The unlock cost goes on the second line so it can never overlap the name.
                 String costText = costSummary(def.unlockCost());
-                graphics.drawString(this.font, costText, x + 22, y + 18, 0xFFFFAA00);
+                graphics.drawString(this.font, costText, x + 41, y + 18, 0xFFFFAA00);
             }
+        }
+
+        if (hoveredIcon != null) {
+            graphics.renderTooltip(this.font, hoveredIcon, mouseX, mouseY);
         }
 
         // Scrollbar for the resource list (only when the list does not fit the viewport).
