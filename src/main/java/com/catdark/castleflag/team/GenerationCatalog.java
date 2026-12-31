@@ -100,7 +100,7 @@ public final class GenerationCatalog {
             new ResourceDef("minecraft:copper_ingot", Category.ADVANCED, 1.5, List.of(cost("minecraft:copper_ingot", 8))),
             new ResourceDef("minecraft:redstone", Category.ADVANCED, 1.5, List.of(cost("minecraft:redstone", 16))),
             new ResourceDef("minecraft:iron_ingot", Category.ADVANCED, 1.0, List.of(cost("minecraft:iron_ingot", 8))),
-            new ResourceDef("minecraft:nether_quartz", Category.ADVANCED, 1.0, List.of(cost("minecraft:nether_quartz", 16))),
+            new ResourceDef("minecraft:quartz", Category.ADVANCED, 1.0, List.of(cost("minecraft:quartz", 16))),
             new ResourceDef("minecraft:gold_ingot", Category.ADVANCED, 0.75, List.of(cost("minecraft:gold_ingot", 8))),
             new ResourceDef("minecraft:lapis_lazuli", Category.ADVANCED, 0.75, List.of(cost("minecraft:lapis_lazuli", 8))),
             // Rare: low multipliers, tiny or no spread (see producedAmount).
