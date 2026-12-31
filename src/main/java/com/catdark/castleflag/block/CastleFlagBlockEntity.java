@@ -26,6 +26,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -349,6 +350,13 @@ public class CastleFlagBlockEntity extends BlockEntity {
         if (genSelected.isEmpty() || !hasCommonSelected()) {
             return;
         }
+        if (!canFitAnySelected()) {
+            // Nothing from the list fits anywhere (every slot is occupied by full stacks
+            // or by stacks of resources that are not listed): hold the cycle where it is
+            // instead of spinning and discarding output. The interface shows this state,
+            // and the countdown resumes by itself once space frees up.
+            return;
+        }
         if (genCycleTicksLeft <= 0) {
             genCycleTicksLeft = generationCycleTicks();
         }
@@ -484,22 +492,40 @@ public class CastleFlagBlockEntity extends BlockEntity {
         if (!hasCommonSelected()) {
             return GenerationCatalog.GenStatus.NO_COMMON;
         }
-        if (isGenStorageFull()) {
+        if (!canFitAnySelected()) {
             return GenerationCatalog.GenStatus.STORAGE_FULL;
         }
         return GenerationCatalog.GenStatus.RUNNING;
     }
 
-    private boolean isGenStorageFull() {
+    /**
+     * Whether at least one resource from the generation list could currently fit into
+     * storage: an empty slot fits anything; without one, only a partial stack of a
+     * listed resource can take more. When nothing fits, the cycle holds (see
+     * {@link #tickGeneration}) and the interface explains why instead of silently
+     * discarding every produced batch.
+     */
+    private boolean canFitAnySelected() {
         if (genStorage.isEmpty()) {
-            return false;
+            return true; // not sized yet (ensure runs before any real check)
         }
         for (ItemStack stack : genStorage) {
-            if (stack.isEmpty() || stack.getCount() < stack.getMaxStackSize()) {
-                return false;
+            if (stack.isEmpty()) {
+                return true;
             }
         }
-        return true;
+        for (String itemId : genSelected) {
+            Item item = TeamService.resolveItem(itemId);
+            if (item == null) {
+                continue;
+            }
+            for (ItemStack stack : genStorage) {
+                if (!stack.isEmpty() && stack.getItem() == item && stack.getCount() < stack.getMaxStackSize()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     // ---------------------------------------------------------- generation actions (server-validated by callers)

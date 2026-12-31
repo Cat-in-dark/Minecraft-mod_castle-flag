@@ -135,7 +135,7 @@
   "screen.castleflag.generation.status_running": "Генерация работает — следующий цикл через %s с",
   "screen.castleflag.generation.status_no_resources": "Ресурсы не выбраны — генерация остановлена",
   "screen.castleflag.generation.status_no_common": "Нужен обычный ресурс в списке",
-  "screen.castleflag.generation.status_storage_full": "Хранилище заполнено — генерация остановлена",
+  "screen.castleflag.generation.status_storage_full": "Нет места в хранилище для выбранных ресурсов — генерация остановлена",
   "screen.castleflag.generation.list_slots": "Список генерации: %s/%s",
   "screen.castleflag.generation.requires_quality": "Качество %s",
   "screen.castleflag.generation.unlock": "Открыть",

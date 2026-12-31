@@ -135,7 +135,7 @@
   "screen.castleflag.generation.status_running": "Generation running - next cycle in %s s",
   "screen.castleflag.generation.status_no_resources": "No resources selected - generation stopped",
   "screen.castleflag.generation.status_no_common": "Generation needs a common resource in the list",
-  "screen.castleflag.generation.status_storage_full": "Storage is full - generation stopped",
+  "screen.castleflag.generation.status_storage_full": "No room in storage for the selected resources - generation stopped",
   "screen.castleflag.generation.list_slots": "Generation list: %s/%s",
   "screen.castleflag.generation.requires_quality": "Quality %s",
   "screen.castleflag.generation.unlock": "Unlock",
