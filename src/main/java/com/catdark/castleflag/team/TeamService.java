@@ -858,6 +858,23 @@ public final class TeamService {
 
     // ------------------------------------------------------------------ resource generation (packets)
 
+    /** Players with generation debug mode on (session-only): unlock/buy costs are skipped for them. */
+    private static final Set<UUID> GENERATION_DEBUG_PLAYERS = new CopyOnWriteArraySet<>();
+
+    /** Toggles generation debug mode for a player; returns the new state. */
+    public static boolean toggleGenerationDebug(UUID playerId) {
+        if (GENERATION_DEBUG_PLAYERS.remove(playerId)) {
+            return false;
+        }
+        GENERATION_DEBUG_PLAYERS.add(playerId);
+        return true;
+    }
+
+    /** Whether the player has generation debug mode on (free unlocks/upgrades in the flag UI). */
+    public static boolean isGenerationDebug(UUID playerId) {
+        return GENERATION_DEBUG_PLAYERS.contains(playerId);
+    }
+
     /**
      * Resolves a registry id to an item without ever falling back to the registry default
      * (the item registry's {@code get} returns AIR for unknown ids, which must never leak
@@ -929,7 +946,7 @@ public final class TeamService {
         CastleFlagBlockEntity flagBe = resolveManagedFlag(player, level, pos);
         if (flagBe != null) {
             ModNetwork.sendGenerationState(player,
-                    flagBe.buildGenerationState(dimension, pos, level.getRandom()));
+                    flagBe.buildGenerationState(dimension, pos, level.getRandom(), isGenerationDebug(player.getUUID())));
         }
     }
 
@@ -967,7 +984,8 @@ public final class TeamService {
             }
         }
         ModNetwork.sendGenerationState(player,
-                flagBe.buildGenerationState(packet.dimension(), packet.pos(), level.getRandom()));
+                flagBe.buildGenerationState(packet.dimension(), packet.pos(), level.getRandom(),
+                        isGenerationDebug(player.getUUID())));
     }
 
     @Nullable

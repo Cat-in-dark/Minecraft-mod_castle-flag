@@ -327,6 +327,9 @@ public class GenerationScreen extends Screen {
      * inventory. The server re-checks authoritatively before deducting anything.
      */
     private boolean canAfford(List<GenerationCatalog.ItemCost> costs) {
+        if (this.state.debugFree()) {
+            return true; // debug mode: unlock/buy buttons are always clickable
+        }
         Map<String, Integer> available = new HashMap<>();
         for (ItemStack stack : state.storage()) {
             addAvailable(available, stack);
@@ -478,6 +481,10 @@ public class GenerationScreen extends Screen {
         graphics.drawString(this.font, statusText.getString(), px + 8, py + 38, statusColor);
         graphics.drawString(this.font, Component.translatable("screen.castleflag.generation.list_slots",
                 state.selected().size(), state.slotLimit()).getString(), px + 8, py + 48, 0xFFFFFF);
+        if (state.debugFree()) {
+            String badge = Component.translatable("screen.castleflag.generation.debug_badge").getString();
+            graphics.drawString(this.font, badge, px + pw - 8 - this.font.width(badge), py + 48, 0xFFFFAA00);
+        }
 
         int contentY = generationContentY();
         int colW = (pw - 16 - 4) / 2;

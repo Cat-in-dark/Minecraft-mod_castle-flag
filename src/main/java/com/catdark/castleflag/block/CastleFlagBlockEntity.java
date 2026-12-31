@@ -27,7 +27,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -538,10 +537,13 @@ public class CastleFlagBlockEntity extends BlockEntity {
         if (genQuality < GenerationCatalog.requiredQuality(def.category())) {
             return false;
         }
-        if (!canPayCosts(def.unlockCost(), player)) {
+        boolean debugFree = TeamService.isGenerationDebug(player.getUUID());
+        if (!debugFree && !canPayCosts(def.unlockCost(), player)) {
             return false;
         }
-        payCosts(def.unlockCost(), player);
+        if (!debugFree) {
+            payCosts(def.unlockCost(), player);
+        }
         genUnlocked.add(itemId);
         setChanged();
         return true;
@@ -558,10 +560,13 @@ public class CastleFlagBlockEntity extends BlockEntity {
             cost = GenerationCatalog.generateUpgradeCost(upgrade, level, random);
             genCosts.put(upgrade, cost);
         }
-        if (!canPayCosts(cost, player)) {
+        boolean debugFree = TeamService.isGenerationDebug(player.getUUID());
+        if (!debugFree && !canPayCosts(cost, player)) {
             return false;
         }
-        payCosts(cost, player);
+        if (!debugFree) {
+            payCosts(cost, player);
+        }
         setLevelOf(upgrade, level + 1);
         if (level + 1 >= upgrade.maxLevel()) {
             genCosts.remove(upgrade);
@@ -603,68 +608,6 @@ public class CastleFlagBlockEntity extends BlockEntity {
         if (tookAny) {
             setChanged();
         }
-    }
-
-    // ---------------------------------------------------------- admin/debug helpers (used by /castleflag gen)
-
-    /** Debug: sets one upgrade level directly (clamped), dropping the fixed cost so the next one regenerates. */
-    public void setGenerationLevelAdmin(GenerationCatalog.Upgrade upgrade, int level) {
-        int clamped = Math.max(0, Math.min(upgrade.maxLevel(), level));
-        setLevelOf(upgrade, clamped);
-        genCosts.remove(upgrade);
-        if (upgrade == GenerationCatalog.Upgrade.CAPACITY) {
-            resizeGenStorage();
-        }
-        setChanged();
-    }
-
-    /** Debug: unlocks every catalog resource for this flag (quality gating still applies in the UI). */
-    public void unlockAllGenerationAdmin() {
-        for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
-            genUnlocked.add(def.itemId());
-        }
-        setChanged();
-    }
-
-    /** Debug: wipes generation state back to a freshly placed flag (defaults re-seed on ensure). */
-    public void resetGenerationAdmin(RandomSource random) {
-        genUnlocked.clear();
-        genSelected.clear();
-        genCosts.clear();
-        genStorage.clear();
-        genSpeed = 0;
-        genQuantity = 0;
-        genCapacity = 0;
-        genQuality = 0;
-        genCycleTicksLeft = 0;
-        genInitialized = false;
-        ensureGenerationInitialized(random);
-        setChanged();
-    }
-
-    /** Debug: fills every storage slot with coal (tests the take and storage-full paths quickly). */
-    public void fillGenerationStorageAdmin(RandomSource random) {
-        ensureGenerationInitialized(random);
-        for (int i = 0; i < genStorage.size(); i++) {
-            genStorage.set(i, new ItemStack(Items.COAL, 64));
-        }
-        setChanged();
-    }
-
-    /** Debug: multi-line generation state dump for /castleflag gen info. */
-    public String generationDebugSummary() {
-        int used = 0;
-        for (ItemStack stack : genStorage) {
-            if (!stack.isEmpty()) {
-                used++;
-            }
-        }
-        return "levels speed=" + genSpeed + " quantity=" + genQuantity
-                + " capacity=" + genCapacity + " quality=" + genQuality
-                + "\nselected=" + genSelected
-                + "\nunlocked=" + genUnlocked.size() + "/" + GenerationCatalog.RESOURCES.size()
-                + "\nstorage=" + used + "/" + genStorage.size() + " slots used"
-                + "\nstatus=" + generationStatus() + " cycleTicksLeft=" + genCycleTicksLeft;
     }
 
     private static void giveTakenStack(ServerPlayer player, ItemStack stack) {
@@ -743,7 +686,8 @@ public class CastleFlagBlockEntity extends BlockEntity {
     }
 
     /** Full generation snapshot for the interface packet (storage stacks are copied). */
-    public GenerationStatePacket buildGenerationState(ResourceLocation dimension, BlockPos pos, RandomSource random) {
+    public GenerationStatePacket buildGenerationState(ResourceLocation dimension, BlockPos pos, RandomSource random,
+                                                        boolean debugFree) {
         ensureGenerationInitialized(random);
         List<ItemStack> storageCopy = new ArrayList<>(genStorage.size());
         for (ItemStack stack : genStorage) {
@@ -758,7 +702,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         return new GenerationStatePacket(dimension, pos, genSpeed, genQuantity, genCapacity, genQuality,
                 CastleFlagConfig.generationSlotLimit(), CastleFlagConfig.generationStorageSlotsPerLevel(),
                 secondsLeft, generationStatus().ordinal(), storageCopy,
-                new ArrayList<>(genUnlocked), new ArrayList<>(genSelected), costs);
+                new ArrayList<>(genUnlocked), new ArrayList<>(genSelected), costs, debugFree);
     }
 
     // ------------------------------------------------------------------ ticking

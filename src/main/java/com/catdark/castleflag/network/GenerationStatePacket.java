@@ -40,12 +40,14 @@ public final class GenerationStatePacket {
     private final List<String> selected;
     /** Fixed next-level cost per upgrade, indexed by {@link GenerationCatalog.Upgrade#ordinal()}. */
     private final List<List<GenerationCatalog.ItemCost>> costs;
+    /** True when the receiving player has generation debug mode on (unlocks/upgrades are free). */
+    private final boolean debugFree;
 
     public GenerationStatePacket(ResourceLocation dimension, BlockPos pos,
                                  int speed, int quantity, int capacity, int quality,
                                  int slotLimit, int storageSlotsPerLevel, int cycleSecondsLeft, int statusOrdinal,
                                  List<ItemStack> storage, List<String> unlocked, List<String> selected,
-                                 List<List<GenerationCatalog.ItemCost>> costs) {
+                                 List<List<GenerationCatalog.ItemCost>> costs, boolean debugFree) {
         this.dimension = dimension;
         this.pos = pos;
         this.speed = speed;
@@ -60,6 +62,7 @@ public final class GenerationStatePacket {
         this.unlocked = unlocked;
         this.selected = selected;
         this.costs = costs;
+        this.debugFree = debugFree;
     }
 
     public ResourceLocation dimension() {
@@ -114,6 +117,11 @@ public final class GenerationStatePacket {
         return ordinal < costs.size() ? costs.get(ordinal) : List.of();
     }
 
+    /** True when the receiving player has generation debug mode on (unlocks/upgrades are free). */
+    public boolean debugFree() {
+        return debugFree;
+    }
+
     public static void encode(GenerationStatePacket packet, FriendlyByteBuf buf) {
         buf.writeResourceLocation(packet.dimension);
         buf.writeBlockPos(packet.pos);
@@ -146,6 +154,7 @@ public final class GenerationStatePacket {
                 buf.writeVarInt(entry.count());
             }
         }
+        buf.writeBoolean(packet.debugFree);
     }
 
     public static GenerationStatePacket decode(FriendlyByteBuf buf) {
@@ -179,9 +188,10 @@ public final class GenerationStatePacket {
             }
             costs.add(cost);
         }
+        boolean debugFree = buf.readBoolean();
         return new GenerationStatePacket(dimension, pos, speed, quantity, capacity, quality,
                 slotLimit, storageSlotsPerLevel, cycleSecondsLeft, statusOrdinal,
-                storage, unlocked, selected, costs);
+                storage, unlocked, selected, costs, debugFree);
     }
 
     private static ItemStack decodeStack(String itemId, int count) {

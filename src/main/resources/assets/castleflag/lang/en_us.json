@@ -155,11 +155,7 @@
   "screen.castleflag.generation.upgrade_quality_effect_advanced": "Unlocks the Advanced category",
   "screen.castleflag.generation.upgrade_quality_effect_rare": "Unlocks the Rare category",
 
-  "commands.castleflag.gen.no_flag": "Aim at a castle flag (within 64 blocks)",
-  "commands.castleflag.gen.level_set": "Generation %s level set to %s",
-  "commands.castleflag.gen.maxed": "All generation upgrades set to maximum",
-  "commands.castleflag.gen.reset": "Generation state reset to defaults",
-  "commands.castleflag.gen.unlocked_all": "All resources unlocked",
-  "commands.castleflag.gen.filled": "Generation storage filled with coal",
-  "commands.castleflag.gen.info_header": "Flag generation state:"
+  "screen.castleflag.generation.debug_badge": "DEBUG: free unlocks & buys",
+  "commands.castleflag.gen.debug_on": "Generation debug mode ON: unlocks and upgrades are free in the flag UI",
+  "commands.castleflag.gen.debug_off": "Generation debug mode OFF"
 }

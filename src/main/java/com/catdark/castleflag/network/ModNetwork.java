@@ -25,7 +25,7 @@ import java.util.Optional;
  * and {@link FlagInfoPacket}, which opens the flag info screen on right-click.
  */
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "2";
+    private static final String PROTOCOL_VERSION = "3";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(CastleFlagMod.MODID, "main"),
