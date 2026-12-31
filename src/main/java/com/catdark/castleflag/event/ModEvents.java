@@ -18,6 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -317,7 +318,11 @@ public final class ModEvents {
         }
     }
 
-    /** Opposing-team players cannot open storage blocks (anything exposing an item handler) inside a flag's territory. */
+    /**
+     * Opposing-team players cannot open storage blocks (anything exposing an item handler)
+     * inside a flag's territory, and cannot pour filled buckets there either (pouring
+     * bypasses EntityPlaceEvent, so it is stopped here before the item is used).
+     */
     @SubscribeEvent
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         // Client prediction guard for the territory build block: with a block item in hand,
@@ -326,11 +331,20 @@ public final class ModEvents {
         // server correction arrives. Like the LeftClickBlock guard, this stays silent.
         if (event.getEntity() != null && event.getEntity().level().isClientSide()) {
             var heldItem = event.getItemStack().getItem();
-            if (heldItem instanceof BlockItem
-                    && !TeamService.isPlaceWhitelistedClient(heldItem)
-                    && TeamService.isInEnemyFlagTerritoryClient(event.getEntity(),
-                            event.getPos().getX() + 0.5D, event.getPos().getZ() + 0.5D)) {
-                event.setCanceled(true);
+            // Fluid buckets place their content without BlockItem placement, so the
+            // EntityPlaceEvent rule never sees them; guard them here too (filled buckets
+            // only - an empty bucket picks fluid up, which stays allowed).
+            boolean filledBucket = heldItem instanceof BucketItem && heldItem != Items.BUCKET
+                    && heldItem != Items.MILK_BUCKET; // milk is drunk, never poured
+            boolean blockedBlockItem = heldItem instanceof BlockItem
+                    && !TeamService.isPlaceWhitelistedClient(heldItem);
+            if (filledBucket || blockedBlockItem) {
+                var face = event.getFace();
+                BlockPos target = face == null ? event.getPos() : event.getPos().relative(face);
+                if (TeamService.isInEnemyFlagTerritoryClient(event.getEntity(),
+                        target.getX() + 0.5D, target.getZ() + 0.5D)) {
+                    event.setCanceled(true);
+                }
             }
             return;
         }
@@ -338,12 +352,33 @@ public final class ModEvents {
                 || !(player.level() instanceof ServerLevel level)) {
             return;
         }
+        TeamData data = TeamService.getData(level);
+
+        // Filled-bucket guard: pouring fluid (BucketItem.useOn) does not go through
+        // BlockItem placement, so EntityPlaceEvent never enforces the territory build
+        // block for it. Cancel before the item is used when the cell the fluid would
+        // enter is enemy territory. Checked before the storage lookup below, which
+        // would otherwise return early for plain (non-storage) blocks. Empty buckets
+        // (picking fluid up) are unaffected.
+        if (event.getItemStack().getItem() instanceof BucketItem
+                && event.getItemStack().getItem() != Items.BUCKET
+                && event.getItemStack().getItem() != Items.MILK_BUCKET) {
+            var face = event.getFace();
+            BlockPos target = face == null ? event.getPos() : event.getPos().relative(face);
+            if (TeamService.isInEnemyFlagTerritory(player, data,
+                    target.getX() + 0.5D, target.getZ() + 0.5D)) {
+                event.setCanceled(true);
+                player.sendSystemMessage(Component.translatable("message.castleflag.territory_no_build")
+                        .withStyle(ChatFormatting.RED));
+                return;
+            }
+        }
+
         BlockEntity blockEntity = level.getBlockEntity(event.getPos());
         if (blockEntity == null
                 || blockEntity.getCapability(ForgeCapabilities.ITEM_HANDLER).isPresent() == false) {
             return;
         }
-        TeamData data = TeamService.getData(level);
         if (TeamService.isInEnemyFlagTerritory(player, data,
                 event.getPos().getX() + 0.5D, event.getPos().getZ() + 0.5D)) {
             event.setCanceled(true);
