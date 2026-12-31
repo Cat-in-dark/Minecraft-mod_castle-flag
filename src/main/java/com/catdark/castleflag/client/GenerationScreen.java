@@ -258,7 +258,7 @@ public class GenerationScreen extends Screen {
             if (unlocked) {
                 Button toggle = Button.builder(Component.literal(selected ? "-" : "+"), button ->
                                 sendAction(GenerationActionPacket.ACTION_TOGGLE_RESOURCE, itemId, 0))
-                        .bounds(x, y + 8, 18, 18)
+                        .bounds(x + 3, y + 8, 18, 18)
                         .build();
                 toggle.active = selected || state.selected().size() < state.slotLimit();
                 addRenderableWidget(toggle);
@@ -266,7 +266,7 @@ public class GenerationScreen extends Screen {
                 Button unlock = Button.builder(
                                 Component.translatable("screen.castleflag.generation.unlock"), button ->
                                 sendAction(GenerationActionPacket.ACTION_UNLOCK_RESOURCE, itemId, 0))
-                        .bounds(x + colW - 56, y + 8, 56, 18)
+                        .bounds(x + colW - 59, y + 8, 56, 18)
                         .build();
                 unlock.active = canAfford(def.unlockCost());
                 addRenderableWidget(unlock);
@@ -509,8 +509,8 @@ public class GenerationScreen extends Screen {
 
             ItemStack icon = this.itemIcons.get(def.itemId());
             if (icon != null) {
-                graphics.renderItem(icon, x + 21, y + 9);
-                if (mouseX >= x + 21 && mouseX < x + 37 && mouseY >= y + 9 && mouseY < y + 25) {
+                graphics.renderItem(icon, x + 24, y + 9);
+                if (mouseX >= x + 24 && mouseX < x + 40 && mouseY >= y + 9 && mouseY < y + 25) {
                     hoveredIcon = icon;
                 }
             }
@@ -519,17 +519,17 @@ public class GenerationScreen extends Screen {
             int requiredQuality = GenerationCatalog.requiredQuality(def.category());
             if (quality < requiredQuality) {
                 // Two-line row: name on line 1, the quality requirement below it.
-                graphics.drawString(this.font, name, x + 41, y + 6, 0xFF808080);
+                graphics.drawString(this.font, name, x + 44, y + 6, 0xFF808080);
                 String req = Component.translatable(
                         "screen.castleflag.generation.requires_quality", requiredQuality).getString();
-                graphics.drawString(this.font, req, x + 41, y + 18, 0xFF808080);
+                graphics.drawString(this.font, req, x + 44, y + 18, 0xFF808080);
                 continue;
             }
-            graphics.drawString(this.font, name, x + 41, y + 6, categoryColor(def.category()));
+            graphics.drawString(this.font, name, x + 44, y + 6, categoryColor(def.category()));
             if (!state.unlocked().contains(def.itemId())) {
                 // The unlock cost goes on the second line so it can never overlap the name.
                 String costText = costSummary(def.unlockCost());
-                graphics.drawString(this.font, costText, x + 41, y + 18, 0xFFFFAA00);
+                graphics.drawString(this.font, costText, x + 44, y + 18, 0xFFFFAA00);
             }
         }
 
