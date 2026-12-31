@@ -35,9 +35,13 @@ public class GenerationScreen extends Screen {
     private static final int PAGE_UPGRADES = 2;
     private static final int SLOT_SIZE = 20;
     private static final int SLOT_COLS = 9;
+    /** Height of one resource row in the generation list (name line + cost line + spacing). */
+    private static final int RESOURCE_ROW_HEIGHT = 34;
 
     private GenerationStatePacket state;
     private int page = PAGE_GENERATION;
+    /** First visible row of the (scrollable) generation list. */
+    private int generationScrollRow = 0;
     /** Localized item names by registry id, resolved once (catalog and cost items). */
     private final Map<String, String> itemNames = new HashMap<>();
 
@@ -91,6 +95,16 @@ public class GenerationScreen extends Screen {
 
     private int generationContentY() {
         return panelY() + 56;
+    }
+
+    /** Resource rows fully visible in the scrollable generation list viewport. */
+    private int visibleGenerationRows() {
+        int viewportHeight = panelY() + panelH() - 28 - generationContentY();
+        return Math.max(1, viewportHeight / RESOURCE_ROW_HEIGHT);
+    }
+
+    private int generationTotalRows() {
+        return (GenerationCatalog.RESOURCES.size() + 1) / 2;
     }
 
     private int storageGridX() {
@@ -148,12 +162,20 @@ public class GenerationScreen extends Screen {
         int px = panelX();
         int contentY = generationContentY();
         int colW = (panelW() - 16 - 4) / 2;
+        int visibleRows = visibleGenerationRows();
+        int maxScroll = Math.max(0, generationTotalRows() - visibleRows);
+        this.generationScrollRow = Math.max(0, Math.min(this.generationScrollRow, maxScroll));
         int index = 0;
         for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
             final String itemId = def.itemId();
-            int x = px + 8 + (index % 2) * (colW + 4);
-            int y = contentY + (index / 2) * 20;
+            int row = index / 2;
+            int col = index % 2;
             index++;
+            if (row < this.generationScrollRow || row >= this.generationScrollRow + visibleRows) {
+                continue; // scrolled out of the viewport
+            }
+            int x = px + 8 + col * (colW + 4);
+            int y = contentY + (row - this.generationScrollRow) * RESOURCE_ROW_HEIGHT;
             boolean qualityLocked = state.levelOf(GenerationCatalog.Upgrade.QUALITY)
                     < GenerationCatalog.requiredQuality(def.category());
             if (qualityLocked) {
@@ -164,7 +186,7 @@ public class GenerationScreen extends Screen {
             if (unlocked) {
                 Button toggle = Button.builder(Component.literal(selected ? "-" : "+"), button ->
                                 sendAction(GenerationActionPacket.ACTION_TOGGLE_RESOURCE, itemId, 0))
-                        .bounds(x, y + 1, 18, 18)
+                        .bounds(x, y + 8, 18, 18)
                         .build();
                 toggle.active = selected || state.selected().size() < state.slotLimit();
                 addRenderableWidget(toggle);
@@ -172,7 +194,7 @@ public class GenerationScreen extends Screen {
                 Button unlock = Button.builder(
                                 Component.translatable("screen.castleflag.generation.unlock"), button ->
                                 sendAction(GenerationActionPacket.ACTION_UNLOCK_RESOURCE, itemId, 0))
-                        .bounds(x + colW - 56, y + 1, 56, 18)
+                        .bounds(x + colW - 56, y + 8, 56, 18)
                         .build();
                 unlock.active = canAfford(def.unlockCost());
                 addRenderableWidget(unlock);
@@ -270,6 +292,31 @@ public class GenerationScreen extends Screen {
         return id == null ? null : id.toString();
     }
 
+    // ------------------------------------------------------------------ generation list scrolling
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (this.page == PAGE_GENERATION && delta != 0.0D && isOverGenerationViewport(mouseX, mouseY)) {
+            int maxScroll = Math.max(0, generationTotalRows() - visibleGenerationRows());
+            if (maxScroll > 0) {
+                int step = delta > 0 ? -1 : 1;
+                int next = Math.max(0, Math.min(maxScroll, this.generationScrollRow + step));
+                if (next != this.generationScrollRow) {
+                    this.generationScrollRow = next;
+                    this.clearWidgets();
+                    this.buildWidgets();
+                }
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, delta);
+    }
+
+    private boolean isOverGenerationViewport(double mouseX, double mouseY) {
+        return mouseX >= panelX() && mouseX < panelX() + panelW()
+                && mouseY >= generationContentY() && mouseY < panelY() + panelH() - 28;
+    }
+
     // ------------------------------------------------------------------ storage clicks
 
     @Override
@@ -355,40 +402,50 @@ public class GenerationScreen extends Screen {
         graphics.drawString(this.font, Component.translatable("screen.castleflag.generation.list_slots",
                 state.selected().size(), state.slotLimit()).getString(), px + 8, py + 48, 0xFFFFFF);
 
-        // Category legend, right-aligned on the slots line.
-        String rare = Component.translatable("screen.castleflag.generation.category_rare").getString();
-        String advanced = Component.translatable("screen.castleflag.generation.category_advanced").getString();
-        String common = Component.translatable("screen.castleflag.generation.category_common").getString();
-        int legendX = px + pw - 8 - this.font.width(rare) - this.font.width(advanced) - this.font.width(common) - 16;
-        graphics.drawString(this.font, common, legendX, py + 48, 0xFFFFFF);
-        graphics.drawString(this.font, advanced, legendX + this.font.width(common) + 8, py + 48, 0xFF55FFFF);
-        graphics.drawString(this.font, rare,
-                legendX + this.font.width(common) + this.font.width(advanced) + 16, py + 48, 0xFFFF55FF);
-
         int contentY = generationContentY();
         int colW = (pw - 16 - 4) / 2;
         int quality = state.levelOf(GenerationCatalog.Upgrade.QUALITY);
+        int visibleRows = visibleGenerationRows();
         int index = 0;
         for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
-            int x = px + 8 + (index % 2) * (colW + 4);
-            int y = contentY + (index / 2) * 20;
+            int row = index / 2;
+            int col = index % 2;
             index++;
+            if (row < this.generationScrollRow || row >= this.generationScrollRow + visibleRows) {
+                continue; // scrolled out of the viewport
+            }
+            int x = px + 8 + col * (colW + 4);
+            int y = contentY + (row - this.generationScrollRow) * RESOURCE_ROW_HEIGHT;
             String name = nameOf(def.itemId()) + " x" + formatMultiplier(def.multiplier());
             int requiredQuality = GenerationCatalog.requiredQuality(def.category());
             if (quality < requiredQuality) {
                 // Two-line row: name on line 1, the quality requirement below it.
-                graphics.drawString(this.font, name, x + 22, y + 2, 0xFF808080);
+                graphics.drawString(this.font, name, x + 22, y + 6, 0xFF808080);
                 String req = Component.translatable(
                         "screen.castleflag.generation.requires_quality", requiredQuality).getString();
-                graphics.drawString(this.font, req, x + 22, y + 11, 0xFF808080);
+                graphics.drawString(this.font, req, x + 22, y + 18, 0xFF808080);
                 continue;
             }
-            graphics.drawString(this.font, name, x + 22, y + 2, categoryColor(def.category()));
+            graphics.drawString(this.font, name, x + 22, y + 6, categoryColor(def.category()));
             if (!state.unlocked().contains(def.itemId())) {
                 // The unlock cost goes on the second line so it can never overlap the name.
                 String costText = costSummary(def.unlockCost());
-                graphics.drawString(this.font, costText, x + 22, y + 11, 0xFFFFAA00);
+                graphics.drawString(this.font, costText, x + 22, y + 18, 0xFFFFAA00);
             }
+        }
+
+        // Scrollbar for the resource list (only when the list does not fit the viewport).
+        int totalRows = generationTotalRows();
+        if (totalRows > visibleRows) {
+            int viewportTop = contentY;
+            int viewportBottom = py + panelH() - 28;
+            int viewportHeight = viewportBottom - viewportTop;
+            int trackX = px + pw - 6;
+            graphics.fill(trackX, viewportTop, trackX + 3, viewportBottom, 0xFF2A2A2A);
+            int thumbHeight = Math.max(8, viewportHeight * visibleRows / totalRows);
+            int maxScroll = Math.max(1, totalRows - visibleRows);
+            int thumbY = viewportTop + (viewportHeight - thumbHeight) * this.generationScrollRow / maxScroll;
+            graphics.fill(trackX, thumbY, trackX + 3, thumbY + thumbHeight, 0xFF888888);
         }
     }
 
