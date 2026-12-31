@@ -201,7 +201,7 @@ public final class GenerationCatalog {
             sequence = append(sequence, Category.COMMON);
         } else {
             sequence = new Category[]{Category.ADVANCED, Category.ADVANCED};
-            sequence = append(sequence, repeat(Category.RARE, entries - 2));
+            sequence = appendAll(sequence, repeat(Category.RARE, entries - 2));
         }
         for (Category category : sequence) {
             addCost(costs, used, pickFresh(category, used, random), costAmount(category, nextLevel, random));
@@ -234,6 +234,13 @@ public final class GenerationCatalog {
         Category[] result = new Category[array.length + 1];
         System.arraycopy(array, 0, result, 0, array.length);
         result[array.length] = category;
+        return result;
+    }
+
+    private static Category[] appendAll(Category[] array, Category[] categories) {
+        Category[] result = new Category[array.length + categories.length];
+        System.arraycopy(array, 0, result, 0, array.length);
+        System.arraycopy(categories, 0, result, array.length, categories.length);
         return result;
     }
 
