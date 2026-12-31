@@ -1,15 +1,23 @@
 package com.catdark.castleflag.block;
 
 import com.catdark.castleflag.config.CastleFlagConfig;
+import com.catdark.castleflag.network.GenerationStatePacket;
 import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.registry.ModBlockEntities;
 import com.catdark.castleflag.team.FlagTeam;
+import com.catdark.castleflag.team.GenerationCatalog;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.RandomSource;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -26,7 +34,11 @@ import javax.annotation.Nullable;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Per-flag capture state, ticked on the server while the flag chunk is loaded.
@@ -58,6 +70,28 @@ public class CastleFlagBlockEntity extends BlockEntity {
     /** This flag's registry key, built once (position is fixed for the BE's lifetime). */
     @Nullable
     private String cachedKey;
+
+    // ---------------------------------------------------------- passive resource generation
+    // Persisted in this block entity's NBT (see saveGenerationTo/loadGenerationFrom).
+    // Generation ticks only while this chunk is loaded; unloaded flags produce nothing.
+
+    /** False until first ensured (fresh flag or pre-generation save): defaults are then seeded lazily. */
+    private boolean genInitialized = false;
+    /** Internal storage slots (size follows the capacity upgrade); empty slots hold ItemStack.EMPTY. */
+    private final List<ItemStack> genStorage = new ArrayList<>();
+    /** Item ids unlocked for generation on this flag. */
+    private final Set<String> genUnlocked = new HashSet<>();
+    /** Ordered generation list (what cycle picks randomly choose from). */
+    private final List<String> genSelected = new ArrayList<>();
+    private int genSpeed = 0;
+    private int genQuantity = 0;
+    private int genCapacity = 0;
+    private int genQuality = 0;
+    /** Ticks until the next generation cycle. */
+    private int genCycleTicksLeft = 0;
+    /** Fixed cost of each upgrade's next level (absent entry = maxed or not generated yet). */
+    private final Map<GenerationCatalog.Upgrade, List<GenerationCatalog.ItemCost>> genCosts =
+            new EnumMap<>(GenerationCatalog.Upgrade.class);
     /** Transient (not saved): whether the previous tick was progressing, to announce pauses only once. */
     private boolean wasProgressing = false;
 
@@ -132,6 +166,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         tag.putString("capturingTeam", capturingTeam.getSerializedName());
         tag.putInt("transferTicksLeft", transferTicksLeft);
         tag.putString("transferTeam", transferTeam.getSerializedName());
+        saveGenerationTo(tag);
     }
 
     @Override
@@ -142,6 +177,528 @@ public class CastleFlagBlockEntity extends BlockEntity {
         // Absent in saves from before relocation existed: getInt would read 0 ("due now").
         transferTicksLeft = tag.contains("transferTicksLeft") ? tag.getInt("transferTicksLeft") : -1;
         transferTeam = FlagTeam.bySerializedName(tag.getString("transferTeam"));
+        loadGenerationFrom(tag);
+    }
+
+    // ------------------------------------------------------------------ resource generation
+
+    /**
+     * Seeds default generation state on first use (fresh flag, or a save from before this
+     * feature existed): coal unlocked and selected, storage sized, next-level upgrade
+     * costs generated and fixed. Afterwards it only pads storage to the current capacity
+     * and fills any missing next-level cost, so it is safe to call every tick/action.
+     */
+    public void ensureGenerationInitialized(RandomSource random) {
+        if (!genInitialized) {
+            genUnlocked.add(GenerationCatalog.DEFAULT_RESOURCE);
+            if (!genSelected.contains(GenerationCatalog.DEFAULT_RESOURCE)) {
+                genSelected.add(GenerationCatalog.DEFAULT_RESOURCE);
+            }
+            genInitialized = true;
+            resizeGenStorage();
+            for (GenerationCatalog.Upgrade upgrade : GenerationCatalog.Upgrade.values()) {
+                if (levelOf(upgrade) < upgrade.maxLevel()) {
+                    genCosts.put(upgrade, GenerationCatalog.generateUpgradeCost(upgrade, levelOf(upgrade), random));
+                }
+            }
+            setChanged();
+            return;
+        }
+        resizeGenStorage();
+        for (GenerationCatalog.Upgrade upgrade : GenerationCatalog.Upgrade.values()) {
+            if (levelOf(upgrade) < upgrade.maxLevel() && !genCosts.containsKey(upgrade)) {
+                genCosts.put(upgrade, GenerationCatalog.generateUpgradeCost(upgrade, levelOf(upgrade), random));
+                setChanged();
+            }
+        }
+    }
+
+    private int levelOf(GenerationCatalog.Upgrade upgrade) {
+        return switch (upgrade) {
+            case SPEED -> genSpeed;
+            case QUANTITY -> genQuantity;
+            case CAPACITY -> genCapacity;
+            case QUALITY -> genQuality;
+        };
+    }
+
+    private void setLevelOf(GenerationCatalog.Upgrade upgrade, int level) {
+        switch (upgrade) {
+            case SPEED -> genSpeed = level;
+            case QUANTITY -> genQuantity = level;
+            case CAPACITY -> genCapacity = level;
+            case QUALITY -> genQuality = level;
+        }
+    }
+
+    private void resizeGenStorage() {
+        int target = GenerationCatalog.storageSlots(CastleFlagConfig.generationStorageBaseSlots(),
+                CastleFlagConfig.generationStorageSlotsPerLevel(), genCapacity);
+        while (genStorage.size() < target) {
+            genStorage.add(ItemStack.EMPTY);
+        }
+    }
+
+    /** Writes all generation state into the given tag (also used for the relocation item snapshot). */
+    public void saveGenerationTo(CompoundTag tag) {
+        tag.putBoolean("genInitialized", genInitialized);
+        tag.putInt("genSpeed", genSpeed);
+        tag.putInt("genQuantity", genQuantity);
+        tag.putInt("genCapacity", genCapacity);
+        tag.putInt("genQuality", genQuality);
+        tag.putInt("genCycleTicks", genCycleTicksLeft);
+        ListTag storage = new ListTag();
+        for (int i = 0; i < genStorage.size(); i++) {
+            ItemStack stack = genStorage.get(i);
+            if (!stack.isEmpty()) {
+                CompoundTag entry = new CompoundTag();
+                entry.putInt("Slot", i);
+                entry.put("Item", stack.save(new CompoundTag()));
+                storage.add(entry);
+            }
+        }
+        tag.put("genStorage", storage);
+        ListTag unlocked = new ListTag();
+        for (String id : genUnlocked) {
+            unlocked.add(StringTag.valueOf(id));
+        }
+        tag.put("genUnlocked", unlocked);
+        ListTag selected = new ListTag();
+        for (String id : genSelected) {
+            selected.add(StringTag.valueOf(id));
+        }
+        tag.put("genSelected", selected);
+        CompoundTag costs = new CompoundTag();
+        for (Map.Entry<GenerationCatalog.Upgrade, List<GenerationCatalog.ItemCost>> entry : genCosts.entrySet()) {
+            ListTag list = new ListTag();
+            for (GenerationCatalog.ItemCost cost : entry.getValue()) {
+                CompoundTag costTag = new CompoundTag();
+                costTag.putString("Item", cost.itemId());
+                costTag.putInt("Count", cost.count());
+                list.add(costTag);
+            }
+            costs.put(entry.getKey().key(), list);
+        }
+        tag.put("genCosts", costs);
+    }
+
+    /** Reads generation state written by {@link #saveGenerationTo}; absent state stays uninitialized (seeded lazily). */
+    public void loadGenerationFrom(CompoundTag tag) {
+        genUnlocked.clear();
+        genSelected.clear();
+        genCosts.clear();
+        genStorage.clear();
+        genSpeed = 0;
+        genQuantity = 0;
+        genCapacity = 0;
+        genQuality = 0;
+        genCycleTicksLeft = 0;
+        if (!tag.contains("genInitialized") || !tag.getBoolean("genInitialized")) {
+            genInitialized = false;
+            return;
+        }
+        genInitialized = true;
+        genSpeed = tag.getInt("genSpeed");
+        genQuantity = tag.getInt("genQuantity");
+        genCapacity = tag.getInt("genCapacity");
+        genQuality = tag.getInt("genQuality");
+        genCycleTicksLeft = Math.max(0, tag.getInt("genCycleTicks"));
+        resizeGenStorage();
+        for (Tag element : tag.getList("genStorage", Tag.TAG_COMPOUND)) {
+            if (element instanceof CompoundTag entry && entry.contains("Item")) {
+                int slot = entry.getInt("Slot");
+                if (slot >= 0 && slot < genStorage.size()) {
+                    genStorage.set(slot, ItemStack.of(entry.getCompound("Item")));
+                }
+            }
+        }
+        for (Tag element : tag.getList("genUnlocked", Tag.TAG_STRING)) {
+            if (element instanceof StringTag id) {
+                genUnlocked.add(id.getAsString());
+            }
+        }
+        for (Tag element : tag.getList("genSelected", Tag.TAG_STRING)) {
+            if (element instanceof StringTag id) {
+                genSelected.add(id.getAsString());
+            }
+        }
+        if (tag.contains("genCosts")) {
+            CompoundTag costs = tag.getCompound("genCosts");
+            for (GenerationCatalog.Upgrade upgrade : GenerationCatalog.Upgrade.values()) {
+                if (costs.contains(upgrade.key())) {
+                    List<GenerationCatalog.ItemCost> list = new ArrayList<>();
+                    for (Tag element : costs.getList(upgrade.key(), Tag.TAG_COMPOUND)) {
+                        if (element instanceof CompoundTag costTag) {
+                            list.add(new GenerationCatalog.ItemCost(costTag.getString("Item"), costTag.getInt("Count")));
+                        }
+                    }
+                    genCosts.put(upgrade, list);
+                }
+            }
+        }
+    }
+
+    /**
+     * Advances the generation timer by one tick. Generation only runs while this chunk is
+     * loaded (the block entity does not tick otherwise), and only while the generation
+     * list is valid (non-empty with at least one common resource); otherwise the timer holds.
+     */
+    private void tickGeneration(ServerLevel level) {
+        RandomSource random = level.getRandom();
+        ensureGenerationInitialized(random);
+        if (genSelected.isEmpty() || !hasCommonSelected()) {
+            return;
+        }
+        if (genCycleTicksLeft <= 0) {
+            genCycleTicksLeft = generationCycleTicks();
+        }
+        genCycleTicksLeft--;
+        if (genCycleTicksLeft <= 0) {
+            runGenerationCycle(random);
+            genCycleTicksLeft = generationCycleTicks();
+        }
+    }
+
+    private int generationCycleTicks() {
+        return GenerationCatalog.cycleSeconds(CastleFlagConfig.generationBaseCycleSeconds(), genSpeed) * 20;
+    }
+
+    private void runGenerationCycle(RandomSource random) {
+        String itemId = pickGenerationResource(random);
+        if (itemId == null) {
+            return;
+        }
+        GenerationCatalog.ResourceDef def = GenerationCatalog.byId(itemId);
+        if (def == null) {
+            return;
+        }
+        int amount = GenerationCatalog.producedAmount(def, GenerationCatalog.baseAmount(genQuantity), random);
+        if (insertIntoStorage(itemId, amount) > 0) {
+            setChanged();
+        }
+    }
+
+    /**
+     * Picks one resource from the generation list: first a category by config weight
+     * (only categories present in the list take part), then uniformly inside it.
+     */
+    private @Nullable String pickGenerationResource(RandomSource random) {
+        List<GenerationCatalog.ResourceDef> present = new ArrayList<>();
+        for (String id : genSelected) {
+            GenerationCatalog.ResourceDef def = GenerationCatalog.byId(id);
+            if (def != null) {
+                present.add(def);
+            }
+        }
+        if (present.isEmpty()) {
+            return null;
+        }
+        double totalWeight = 0.0D;
+        for (GenerationCatalog.Category category : GenerationCatalog.Category.values()) {
+            if (hasCategory(present, category)) {
+                totalWeight += categoryWeight(category);
+            }
+        }
+        if (totalWeight <= 0.0D) {
+            return present.get(random.nextInt(present.size())).itemId();
+        }
+        double roll = random.nextDouble() * totalWeight;
+        for (GenerationCatalog.Category category : GenerationCatalog.Category.values()) {
+            List<GenerationCatalog.ResourceDef> inCategory = new ArrayList<>();
+            for (GenerationCatalog.ResourceDef def : present) {
+                if (def.category() == category) {
+                    inCategory.add(def);
+                }
+            }
+            if (inCategory.isEmpty()) {
+                continue;
+            }
+            double weight = categoryWeight(category);
+            if (roll < weight) {
+                return inCategory.get(random.nextInt(inCategory.size())).itemId();
+            }
+            roll -= weight;
+        }
+        return present.get(present.size() - 1).itemId();
+    }
+
+    private static boolean hasCategory(List<GenerationCatalog.ResourceDef> defs, GenerationCatalog.Category category) {
+        for (GenerationCatalog.ResourceDef def : defs) {
+            if (def.category() == category) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double categoryWeight(GenerationCatalog.Category category) {
+        return switch (category) {
+            case COMMON -> CastleFlagConfig.generationWeightCommon();
+            case ADVANCED -> CastleFlagConfig.generationWeightAdvanced();
+            case RARE -> CastleFlagConfig.generationWeightRare();
+        };
+    }
+
+    private boolean hasCommonSelected() {
+        for (String id : genSelected) {
+            GenerationCatalog.ResourceDef def = GenerationCatalog.byId(id);
+            if (def != null && def.category() == GenerationCatalog.Category.COMMON) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Inserts as much of the produced amount as fits (merging stacks first); the overflow is lost. */
+    private int insertIntoStorage(String itemId, int amount) {
+        ResourceLocation id = ResourceLocation.tryParse(itemId);
+        if (id == null) {
+            return 0;
+        }
+        var item = BuiltInRegistries.ITEM.get(id);
+        if (item == null) {
+            return 0;
+        }
+        int remaining = amount;
+        int maxStack = item.getMaxStackSize();
+        for (int i = 0; i < genStorage.size() && remaining > 0; i++) {
+            ItemStack stack = genStorage.get(i);
+            if (!stack.isEmpty() && stack.getItem() == item && stack.getCount() < maxStack) {
+                int add = Math.min(maxStack - stack.getCount(), remaining);
+                stack.setCount(stack.getCount() + add);
+                remaining -= add;
+            }
+        }
+        for (int i = 0; i < genStorage.size() && remaining > 0; i++) {
+            if (genStorage.get(i).isEmpty()) {
+                int put = Math.min(maxStack, remaining);
+                genStorage.set(i, new ItemStack(item, put));
+                remaining -= put;
+            }
+        }
+        return amount - remaining;
+    }
+
+    /** Current generation run state for the interface (see {@link GenerationCatalog.GenStatus}). */
+    public GenerationCatalog.GenStatus generationStatus() {
+        if (genSelected.isEmpty()) {
+            return GenerationCatalog.GenStatus.NO_RESOURCES;
+        }
+        if (!hasCommonSelected()) {
+            return GenerationCatalog.GenStatus.NO_COMMON;
+        }
+        if (isGenStorageFull()) {
+            return GenerationCatalog.GenStatus.STORAGE_FULL;
+        }
+        return GenerationCatalog.GenStatus.RUNNING;
+    }
+
+    private boolean isGenStorageFull() {
+        if (genStorage.isEmpty()) {
+            return false;
+        }
+        for (ItemStack stack : genStorage) {
+            if (stack.isEmpty() || stack.getCount() < stack.getMaxStackSize()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // ---------------------------------------------------------- generation actions (server-validated by callers)
+
+    /** Adds an unlocked, quality-accessible resource to the generation list, or removes it if present. */
+    public boolean toggleGenerationResource(String itemId) {
+        GenerationCatalog.ResourceDef def = GenerationCatalog.byId(itemId);
+        if (def == null) {
+            return false;
+        }
+        if (genSelected.remove(itemId)) {
+            setChanged();
+            return true;
+        }
+        if (!genUnlocked.contains(itemId)) {
+            return false;
+        }
+        if (genQuality < GenerationCatalog.requiredQuality(def.category())) {
+            return false;
+        }
+        if (genSelected.size() >= CastleFlagConfig.generationSlotLimit()) {
+            return false;
+        }
+        genSelected.add(itemId);
+        setChanged();
+        return true;
+    }
+
+    /** Unlocks a resource for its fixed catalog cost, paid from storage and/or the player's inventory. */
+    public boolean unlockGenerationResource(String itemId, ServerPlayer player) {
+        GenerationCatalog.ResourceDef def = GenerationCatalog.byId(itemId);
+        if (def == null || genUnlocked.contains(itemId)) {
+            return false;
+        }
+        if (genQuality < GenerationCatalog.requiredQuality(def.category())) {
+            return false;
+        }
+        if (!canPayCosts(def.unlockCost(), player)) {
+            return false;
+        }
+        payCosts(def.unlockCost(), player);
+        genUnlocked.add(itemId);
+        setChanged();
+        return true;
+    }
+
+    /** Buys the next level of an upgrade for its fixed stored cost; generates the following level's cost. */
+    public boolean buyGenerationUpgrade(GenerationCatalog.Upgrade upgrade, ServerPlayer player, RandomSource random) {
+        int level = levelOf(upgrade);
+        if (level >= upgrade.maxLevel()) {
+            return false;
+        }
+        List<GenerationCatalog.ItemCost> cost = genCosts.get(upgrade);
+        if (cost == null) {
+            cost = GenerationCatalog.generateUpgradeCost(upgrade, level, random);
+            genCosts.put(upgrade, cost);
+        }
+        if (!canPayCosts(cost, player)) {
+            return false;
+        }
+        payCosts(cost, player);
+        setLevelOf(upgrade, level + 1);
+        if (level + 1 >= upgrade.maxLevel()) {
+            genCosts.remove(upgrade);
+        } else {
+            genCosts.put(upgrade, GenerationCatalog.generateUpgradeCost(upgrade, level + 1, random));
+        }
+        if (upgrade == GenerationCatalog.Upgrade.CAPACITY) {
+            resizeGenStorage();
+        }
+        setChanged();
+        return true;
+    }
+
+    /** Moves one whole storage stack into the player's inventory (overflow drops at their feet). */
+    public void takeGenerationSlot(int slot, ServerPlayer player) {
+        if (slot < 0 || slot >= genStorage.size()) {
+            return;
+        }
+        ItemStack stack = genStorage.get(slot);
+        if (stack.isEmpty()) {
+            return;
+        }
+        genStorage.set(slot, ItemStack.EMPTY);
+        giveTakenStack(player, stack);
+        setChanged();
+    }
+
+    /** Moves every storage stack into the player's inventory (overflow drops at their feet). */
+    public void takeAllGeneration(ServerPlayer player) {
+        boolean tookAny = false;
+        for (int i = 0; i < genStorage.size(); i++) {
+            ItemStack stack = genStorage.get(i);
+            if (!stack.isEmpty()) {
+                genStorage.set(i, ItemStack.EMPTY);
+                giveTakenStack(player, stack);
+                tookAny = true;
+            }
+        }
+        if (tookAny) {
+            setChanged();
+        }
+    }
+
+    private static void giveTakenStack(ServerPlayer player, ItemStack stack) {
+        if (!player.getInventory().add(stack)) {
+            player.drop(stack, false);
+        }
+    }
+
+    // Costs are generated with distinct item ids per cost list, so per-entry availability checks are exact.
+
+    private boolean canPayCosts(List<GenerationCatalog.ItemCost> costs, ServerPlayer player) {
+        for (GenerationCatalog.ItemCost cost : costs) {
+            if (availableItemCount(cost.itemId(), player) < cost.count()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Total count of an item across this flag's storage and the player's whole inventory. */
+    private int availableItemCount(String itemId, ServerPlayer player) {
+        int total = 0;
+        for (ItemStack stack : genStorage) {
+            if (isItemId(stack, itemId)) {
+                total += stack.getCount();
+            }
+        }
+        var inventory = player.getInventory();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (isItemId(stack, itemId)) {
+                total += stack.getCount();
+            }
+        }
+        return total;
+    }
+
+    /** Deducts a validated cost: flag storage first, then the player's inventory. Call only after {@link #canPayCosts}. */
+    private void payCosts(List<GenerationCatalog.ItemCost> costs, ServerPlayer player) {
+        for (GenerationCatalog.ItemCost cost : costs) {
+            int remaining = cost.count();
+            for (int i = 0; i < genStorage.size() && remaining > 0; i++) {
+                ItemStack stack = genStorage.get(i);
+                if (isItemId(stack, cost.itemId())) {
+                    int take = Math.min(stack.getCount(), remaining);
+                    stack.setCount(stack.getCount() - take);
+                    if (stack.getCount() <= 0) {
+                        genStorage.set(i, ItemStack.EMPTY);
+                    }
+                    remaining -= take;
+                }
+            }
+            var inventory = player.getInventory();
+            for (int i = 0; i < inventory.getContainerSize() && remaining > 0; i++) {
+                ItemStack stack = inventory.getItem(i);
+                if (isItemId(stack, cost.itemId())) {
+                    int take = Math.min(stack.getCount(), remaining);
+                    stack.setCount(stack.getCount() - take);
+                    if (stack.getCount() <= 0) {
+                        inventory.setItem(i, ItemStack.EMPTY);
+                    }
+                    remaining -= take;
+                }
+            }
+        }
+        player.getInventory().setChanged();
+        setChanged();
+    }
+
+    private static boolean isItemId(ItemStack stack, String itemId) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return id != null && id.toString().equals(itemId);
+    }
+
+    /** Full generation snapshot for the interface packet (storage stacks are copied). */
+    public GenerationStatePacket buildGenerationState(ResourceLocation dimension, BlockPos pos, RandomSource random) {
+        ensureGenerationInitialized(random);
+        List<ItemStack> storageCopy = new ArrayList<>(genStorage.size());
+        for (ItemStack stack : genStorage) {
+            storageCopy.add(stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
+        }
+        List<List<GenerationCatalog.ItemCost>> costs = new ArrayList<>();
+        for (GenerationCatalog.Upgrade upgrade : GenerationCatalog.Upgrade.values()) {
+            costs.add(new ArrayList<>(genCosts.getOrDefault(upgrade, List.of())));
+        }
+        int secondsLeft = genCycleTicksLeft > 0 ? (genCycleTicksLeft + 19) / 20
+                : GenerationCatalog.cycleSeconds(CastleFlagConfig.generationBaseCycleSeconds(), genSpeed);
+        return new GenerationStatePacket(dimension, pos, genSpeed, genQuantity, genCapacity, genQuality,
+                CastleFlagConfig.generationSlotLimit(), CastleFlagConfig.generationStorageSlotsPerLevel(),
+                secondsLeft, generationStatus().ordinal(), storageCopy,
+                new ArrayList<>(genUnlocked), new ArrayList<>(genSelected), costs);
     }
 
     // ------------------------------------------------------------------ ticking
@@ -223,6 +780,9 @@ public class CastleFlagBlockEntity extends BlockEntity {
         if (tickTransfer(level, pos, data, flagRecord)) {
             return;
         }
+
+        // Passive resource generation runs alongside capture (only while this chunk ticks).
+        tickGeneration(level);
 
         double radius = TeamService.effectiveCaptureRadius(data);
         int captureSeconds = TeamService.effectiveCaptureTimeSeconds(data);
@@ -429,7 +989,10 @@ public class CastleFlagBlockEntity extends BlockEntity {
         transferTeam = FlagTeam.NEUTRAL;
         // Snapshot the flag's identity into the item first; the registry record goes with
         // the block-entity removal below, the item tag carries everything for re-placement.
-        ItemStack stack = TeamService.buildTransferredFlagStack(data, record);
+        // The generation state rides along in the same tag so storage/upgrades survive the move.
+        CompoundTag generationTag = new CompoundTag();
+        saveGenerationTo(generationTag);
+        ItemStack stack = TeamService.buildTransferredFlagStack(data, record, generationTag);
         level.destroyBlock(pos, false);
         BlockPos above = pos.above();
         BlockState aboveState = level.getBlockState(above);

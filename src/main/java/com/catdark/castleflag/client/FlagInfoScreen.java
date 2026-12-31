@@ -1,5 +1,6 @@
 package com.catdark.castleflag.client;
 
+import com.catdark.castleflag.network.GenerationOpenRequestPacket;
 import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.network.TransferRequestPacket;
 import com.catdark.castleflag.team.FlagTeam;
@@ -26,7 +27,7 @@ import java.util.List;
  */
 public class FlagInfoScreen extends Screen {
     private static final int PANEL_WIDTH = 240;
-    private static final int PANEL_HEIGHT = 158;
+    private static final int PANEL_HEIGHT = 182;
     private static final int PANEL_COLOR = 0xC0101010;
 
     private final int tier;
@@ -112,6 +113,15 @@ public class FlagInfoScreen extends Screen {
                     this.onClose(); // back to the world to look at the boundaries
                 })
                 .bounds(centerX - 100, panelY + PANEL_HEIGHT - 72, 200, 20)
+                .build());
+
+        addRenderableWidget(Button.builder(
+                Component.translatable("screen.castleflag.flag_info.generation"), button -> {
+                    // The server validates ownership and answers with a generation
+                    // snapshot, which opens the generation screen on this client.
+                    ModNetwork.requestGenerationOpen(new GenerationOpenRequestPacket(this.dimension, this.pos));
+                })
+                .bounds(centerX - 100, panelY + PANEL_HEIGHT - 96, 200, 20)
                 .build());
 
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), button -> this.onClose())

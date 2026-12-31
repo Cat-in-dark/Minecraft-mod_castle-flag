@@ -25,7 +25,7 @@ import java.util.Optional;
  * and {@link FlagInfoPacket}, which opens the flag info screen on right-click.
  */
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "1";
+    private static final String PROTOCOL_VERSION = "2";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(CastleFlagMod.MODID, "main"),
@@ -61,6 +61,15 @@ public final class ModNetwork {
         CHANNEL.registerMessage(4, JoinTeamRequestPacket.class,
                 JoinTeamRequestPacket::encode, JoinTeamRequestPacket::decode, JoinTeamRequestPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(5, GenerationOpenRequestPacket.class,
+                GenerationOpenRequestPacket::encode, GenerationOpenRequestPacket::decode, GenerationOpenRequestPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(6, GenerationStatePacket.class,
+                GenerationStatePacket::encode, GenerationStatePacket::decode, GenerationStatePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(7, GenerationActionPacket.class,
+                GenerationActionPacket::encode, GenerationActionPacket::decode, GenerationActionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
     /** Sends one player the data for their flag info screen (right-click on an own-team flag). */
@@ -81,6 +90,21 @@ public final class ModNetwork {
     /** Sends a confirmed join request from the confirmation popup to the server. */
     public static void requestJoinTeam(JoinTeamRequestPacket packet) {
         CHANNEL.sendToServer(packet);
+    }
+
+    /** Sends a generation-screen open request (the server answers with a state snapshot). */
+    public static void requestGenerationOpen(GenerationOpenRequestPacket packet) {
+        CHANNEL.sendToServer(packet);
+    }
+
+    /** Sends one generation action (toggle/unlock/buy/take) to the server. */
+    public static void requestGenerationAction(GenerationActionPacket packet) {
+        CHANNEL.sendToServer(packet);
+    }
+
+    /** Sends one player a flag generation snapshot (opens or refreshes their generation screen). */
+    public static void sendGenerationState(ServerPlayer player, GenerationStatePacket packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
 
     /**

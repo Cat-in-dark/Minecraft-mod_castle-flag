@@ -1,6 +1,7 @@
 package com.catdark.castleflag.item;
 
 import com.catdark.castleflag.block.CastleFlagBlock;
+import com.catdark.castleflag.block.CastleFlagBlockEntity;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
 import net.minecraft.ChatFormatting;
@@ -151,6 +152,10 @@ public class CastleFlagBlockItem extends BlockItem {
         TeamService.consumeTransferredPlacement(key); // cleanup in case the safety net never fired
         if (placed) {
             TeamService.registerTransferredFlag(level, context.getClickedPos(), transferred);
+            if (transferred.generation() != null
+                    && level.getBlockEntity(context.getClickedPos()) instanceof CastleFlagBlockEntity flagBe) {
+                flagBe.loadGenerationFrom(transferred.generation());
+            }
         }
         return placed;
     }

@@ -153,6 +153,38 @@ public final class CastleFlagConfig {
                     "Can also be changed at runtime with /castleflag config transferTime <seconds>.")
             .defineInRange("flagTransfer.timeSeconds", 600, 0, 3600);
 
+    public static final ForgeConfigSpec.IntValue GENERATION_BASE_CYCLE_SECONDS = BUILDER
+            .comment("Base seconds between two passive resource-generation cycles of a flag at speed level 0.",
+                    "Each speed level multiplies the interval by 0.9 (minimum 1 second). Generation only runs",
+                    "while the flag's chunk is loaded. Per-resource amounts and category weights are in code:")
+            .defineInRange("generation.baseCycleSeconds", 20, 1, 3600);
+
+    public static final ForgeConfigSpec.IntValue GENERATION_SLOT_LIMIT = BUILDER
+            .comment("Maximum number of resources in a flag's generation list (how many resources the random",
+                    "cycle pick chooses from).")
+            .defineInRange("generation.slotLimit", 6, 1, 20);
+
+    public static final ForgeConfigSpec.IntValue GENERATION_STORAGE_BASE_SLOTS = BUILDER
+            .comment("Storage slots of a freshly placed flag (before capacity upgrades).")
+            .defineInRange("generation.storageBaseSlots", 9, 1, 54);
+
+    public static final ForgeConfigSpec.IntValue GENERATION_STORAGE_SLOTS_PER_LEVEL = BUILDER
+            .comment("Extra storage slots granted by each capacity upgrade level.")
+            .defineInRange("generation.storageSlotsPerLevel", 3, 0, 10);
+
+    public static final ForgeConfigSpec.IntValue GENERATION_WEIGHT_COMMON = BUILDER
+            .comment("Category pick weight for common resources. Only categories present in the flag's",
+                    "generation list take part; the pick is weighted, then uniform inside the category.")
+            .defineInRange("generation.weightCommon", 70, 0, 10000);
+
+    public static final ForgeConfigSpec.IntValue GENERATION_WEIGHT_ADVANCED = BUILDER
+            .comment("Category pick weight for advanced resources (see weightCommon).")
+            .defineInRange("generation.weightAdvanced", 25, 0, 10000);
+
+    public static final ForgeConfigSpec.IntValue GENERATION_WEIGHT_RARE = BUILDER
+            .comment("Category pick weight for rare resources (see weightCommon).")
+            .defineInRange("generation.weightRare", 5, 0, 10000);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private CastleFlagConfig() {
@@ -225,5 +257,33 @@ public final class CastleFlagConfig {
 
     public static double martialLawTolerance() {
         return MARTIAL_LAW_TOLERANCE.get();
+    }
+
+    public static int generationBaseCycleSeconds() {
+        return GENERATION_BASE_CYCLE_SECONDS.get();
+    }
+
+    public static int generationSlotLimit() {
+        return GENERATION_SLOT_LIMIT.get();
+    }
+
+    public static int generationStorageBaseSlots() {
+        return GENERATION_STORAGE_BASE_SLOTS.get();
+    }
+
+    public static int generationStorageSlotsPerLevel() {
+        return GENERATION_STORAGE_SLOTS_PER_LEVEL.get();
+    }
+
+    public static int generationWeightCommon() {
+        return GENERATION_WEIGHT_COMMON.get();
+    }
+
+    public static int generationWeightAdvanced() {
+        return GENERATION_WEIGHT_ADVANCED.get();
+    }
+
+    public static int generationWeightRare() {
+        return GENERATION_WEIGHT_RARE.get();
     }
 }

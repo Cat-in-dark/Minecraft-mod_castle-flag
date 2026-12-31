@@ -1,8 +1,11 @@
 package com.catdark.castleflag.team;
 
 import com.catdark.castleflag.block.CastleFlagBlock;
+import com.catdark.castleflag.block.CastleFlagBlockEntity;
 import com.catdark.castleflag.config.CastleFlagConfig;
 import com.catdark.castleflag.network.ClientTerritoryCache;
+import com.catdark.castleflag.network.GenerationActionPacket;
+import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.registry.ModBlocks;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -754,10 +757,13 @@ public final class TeamService {
      * the re-placement re-point its children's parent links to the new position key.
      * {@code homeDimension/homeX/homeZ/homeRadius} is the relocation home circle (the
      * territory the flag was first picked up from - it never moves afterwards).
+     * {@code generation} is the block entity's generation snapshot (storage, levels,
+     * unlocks, fixed costs), carried so a relocated flag keeps producing where it stood.
      */
     public record TransferredFlag(int tier, FlagTeam team, FlagTeam ownerTeam, @Nullable String parentKey,
                                   boolean sealed, String oldKey,
-                                  String homeDimension, int homeX, int homeZ, double homeRadius) {
+                                  String homeDimension, int homeX, int homeZ, double homeRadius,
+                                  @Nullable CompoundTag generation) {
     }
 
     /**
@@ -767,7 +773,8 @@ public final class TeamService {
      * position - and never changes afterwards, so repeated transfers cannot creep further
      * than the original circle.
      */
-    public static ItemStack buildTransferredFlagStack(TeamData data, TeamData.FlagRecord record) {
+    public static ItemStack buildTransferredFlagStack(TeamData data, TeamData.FlagRecord record,
+                                                      @Nullable CompoundTag generationTag) {
         ItemStack stack = new ItemStack(ModBlocks.CASTLE_FLAG_ITEM.get());
         String homeDimension = record.homeDimension();
         int homeX = record.homeX();
@@ -790,6 +797,9 @@ public final class TeamService {
         tag.putInt("cfHomeX", homeX);
         tag.putInt("cfHomeZ", homeZ);
         tag.putDouble("cfHomeRadius", homeRadius);
+        if (generationTag != null) {
+            tag.put("cfGen", generationTag);
+        }
         stack.setTag(tag);
         return stack;
     }
@@ -815,7 +825,8 @@ public final class TeamService {
                 tag.getString("cfHomeDim"),
                 tag.getInt("cfHomeX"),
                 tag.getInt("cfHomeZ"),
-                tag.getDouble("cfHomeRadius"));
+                tag.getDouble("cfHomeRadius"),
+                tag.contains("cfGen") ? tag.getCompound("cfGen") : null);
     }
 
     /** Whether {@code pos} lies inside the relocation home circle (same dimension + radius). */
@@ -842,6 +853,99 @@ public final class TeamService {
                 transferred.sealed(), transferred.homeDimension(), transferred.homeX(), transferred.homeZ(),
                 transferred.homeRadius(), false, null));
         data.reparentChildren(transferred.oldKey(), newKey);
+    }
+
+    // ------------------------------------------------------------------ resource generation (packets)
+
+    /**
+     * Resolves the flag a player may manage generation for: a lower-half castle flag whose
+     * current holder team (registry record, falling back to the block state) is the player's
+     * team. {@code null} when anything does not line up.
+     */
+    @Nullable
+    private static CastleFlagBlockEntity resolveManagedFlag(ServerPlayer player, ServerLevel level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof CastleFlagBlock)
+                || state.getValue(CastleFlagBlock.HALF) != DoubleBlockHalf.LOWER) {
+            return null;
+        }
+        if (!(level.getBlockEntity(pos) instanceof CastleFlagBlockEntity flagBe)) {
+            return null;
+        }
+        TeamData data = getData(level);
+        TeamData.FlagRecord record = findFlagAt(data, level, pos);
+        FlagTeam holder = record != null ? record.team() : state.getValue(CastleFlagBlock.TEAM);
+        if (holder.isNeutral() || data.getTeam(player.getUUID()) != holder) {
+            return null;
+        }
+        return flagBe;
+    }
+
+    /** The level for a generation packet, or {@code null} when the player is not in that dimension. */
+    @Nullable
+    private static ServerLevel generationLevel(ServerPlayer player, ResourceLocation dimension) {
+        ServerLevel level = player.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
+        return level == null || player.level() != level ? null : level;
+    }
+
+    /** Answers a generation-screen open request with a fresh snapshot (own-team holders only). */
+    public static void handleGenerationOpen(ServerPlayer player, ResourceLocation dimension, BlockPos pos) {
+        ServerLevel level = generationLevel(player, dimension);
+        if (level == null) {
+            return;
+        }
+        CastleFlagBlockEntity flagBe = resolveManagedFlag(player, level, pos);
+        if (flagBe != null) {
+            ModNetwork.sendGenerationState(player,
+                    flagBe.buildGenerationState(dimension, pos, level.getRandom()));
+        }
+    }
+
+    /**
+     * Applies one generation action after full server-side validation, then re-sends the
+     * snapshot so the screen reflects costs, balances and storage exactly.
+     */
+    public static void handleGenerationAction(ServerPlayer player, GenerationActionPacket packet) {
+        ServerLevel level = generationLevel(player, packet.dimension());
+        if (level == null) {
+            return;
+        }
+        CastleFlagBlockEntity flagBe = resolveManagedFlag(player, level, packet.pos());
+        if (flagBe == null) {
+            return;
+        }
+        flagBe.ensureGenerationInitialized(level.getRandom());
+        switch (packet.action()) {
+            case GenerationActionPacket.ACTION_TOGGLE_RESOURCE ->
+                    flagBe.toggleGenerationResource(packet.stringArg());
+            case GenerationActionPacket.ACTION_UNLOCK_RESOURCE ->
+                    flagBe.unlockGenerationResource(packet.stringArg(), player);
+            case GenerationActionPacket.ACTION_BUY_UPGRADE -> {
+                GenerationCatalog.Upgrade upgrade = upgradeByKey(packet.stringArg());
+                if (upgrade != null) {
+                    flagBe.buyGenerationUpgrade(upgrade, player, level.getRandom());
+                }
+            }
+            case GenerationActionPacket.ACTION_TAKE_SLOT ->
+                    flagBe.takeGenerationSlot(packet.intArg(), player);
+            case GenerationActionPacket.ACTION_TAKE_ALL ->
+                    flagBe.takeAllGeneration(player);
+            default -> {
+                // Unknown action: ignore it, but still refresh the snapshot below.
+            }
+        }
+        ModNetwork.sendGenerationState(player,
+                flagBe.buildGenerationState(packet.dimension(), packet.pos(), level.getRandom()));
+    }
+
+    @Nullable
+    private static GenerationCatalog.Upgrade upgradeByKey(String key) {
+        for (GenerationCatalog.Upgrade upgrade : GenerationCatalog.Upgrade.values()) {
+            if (upgrade.key().equals(key)) {
+                return upgrade;
+            }
+        }
+        return null;
     }
 
     /** Sends the rejection message matching a blocked tier placement. */

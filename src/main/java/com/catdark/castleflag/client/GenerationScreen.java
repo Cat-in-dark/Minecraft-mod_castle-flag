@@ -1,0 +1,521 @@
+package com.catdark.castleflag.client;
+
+import com.catdark.castleflag.network.GenerationActionPacket;
+import com.catdark.castleflag.network.GenerationStatePacket;
+import com.catdark.castleflag.network.ModNetwork;
+import com.catdark.castleflag.team.GenerationCatalog;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+
+import javax.annotation.Nullable;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Generation management screen for one castle flag, opened from the flag info screen
+ * via the server snapshot ({@link GenerationStatePacket}). Three pages: the generation
+ * list with resource unlocks, the flag's storage (click a stack to take it), and the
+ * four upgrade tracks with their fixed next-level costs. Every button sends a
+ * {@link GenerationActionPacket}; the server validates and answers with a fresh
+ * snapshot, which refreshes this screen in place. The game does not pause.
+ */
+public class GenerationScreen extends Screen {
+    private static final int PANEL_COLOR = 0xC0101010;
+    private static final int PAGE_GENERATION = 0;
+    private static final int PAGE_STORAGE = 1;
+    private static final int PAGE_UPGRADES = 2;
+    private static final int SLOT_SIZE = 20;
+    private static final int SLOT_COLS = 9;
+
+    private GenerationStatePacket state;
+    private int page = PAGE_GENERATION;
+    /** Localized item names by registry id, resolved once (catalog and cost items). */
+    private final Map<String, String> itemNames = new HashMap<>();
+
+    public GenerationScreen(GenerationStatePacket state) {
+        super(Component.translatable("screen.castleflag.generation.title"));
+        this.state = state;
+        for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
+            itemNames.put(def.itemId(), displayNameOf(def.itemId()));
+        }
+    }
+
+    /** Entry point used by the network handler (client main thread): open or refresh in place. */
+    public static void open(GenerationStatePacket packet) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof GenerationScreen screen) {
+            screen.updateState(packet);
+        } else {
+            mc.setScreen(new GenerationScreen(packet));
+        }
+    }
+
+    private void updateState(GenerationStatePacket packet) {
+        this.state = packet;
+        this.clearWidgets();
+        this.init();
+    }
+
+    /** Informational only: the world keeps running while the screen is open (no singleplayer pause). */
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    // ------------------------------------------------------------------ layout
+
+    private int panelW() {
+        return Math.min(360, Math.max(160, this.width - 16));
+    }
+
+    private int panelH() {
+        return Math.min(240, Math.max(160, this.height - 16));
+    }
+
+    private int panelX() {
+        return (this.width - panelW()) / 2;
+    }
+
+    private int panelY() {
+        return (this.height - panelH()) / 2;
+    }
+
+    private int generationContentY() {
+        return panelY() + 58;
+    }
+
+    private int storageGridX() {
+        return panelX() + (panelW() - SLOT_COLS * SLOT_SIZE) / 2;
+    }
+
+    private int storageGridY() {
+        return panelY() + 62;
+    }
+
+    // ------------------------------------------------------------------ widgets
+
+    @Override
+    protected void init() {
+        buildWidgets();
+    }
+
+    private void buildWidgets() {
+        int px = panelX();
+        int py = panelY();
+        int pw = panelW();
+        int ph = panelH();
+
+        String[] tabKeys = {
+                "screen.castleflag.generation.tab_generation",
+                "screen.castleflag.generation.tab_storage",
+                "screen.castleflag.generation.tab_upgrades"
+        };
+        int tabW = (pw - 16 - 8) / 3;
+        for (int i = 0; i < tabKeys.length; i++) {
+            final int targetPage = i;
+            Button tab = Button.builder(Component.translatable(tabKeys[i]), button -> {
+                        this.page = targetPage;
+                        this.clearWidgets();
+                        this.buildWidgets();
+                    })
+                    .bounds(px + 8 + i * (tabW + 4), py + 16, tabW, 16)
+                    .build();
+            tab.active = this.page != i;
+            addRenderableWidget(tab);
+        }
+
+        addRenderableWidget(Button.builder(Component.translatable("gui.done"), button -> this.onClose())
+                .bounds(px + pw - 58, py + ph - 22, 50, 18)
+                .build());
+
+        switch (this.page) {
+            case PAGE_STORAGE -> buildStoragePage();
+            case PAGE_UPGRADES -> buildUpgradesPage();
+            default -> buildGenerationPage();
+        }
+    }
+
+    private void buildGenerationPage() {
+        int px = panelX();
+        int contentY = generationContentY();
+        int colW = (panelW() - 16 - 4) / 2;
+        int index = 0;
+        for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
+            final String itemId = def.itemId();
+            int x = px + 8 + (index % 2) * (colW + 4);
+            int y = contentY + (index / 2) * 18;
+            index++;
+            boolean qualityLocked = state.levelOf(GenerationCatalog.Upgrade.QUALITY)
+                    < GenerationCatalog.requiredQuality(def.category());
+            if (qualityLocked) {
+                continue; // drawn as text only in render()
+            }
+            boolean unlocked = state.unlocked().contains(itemId);
+            boolean selected = state.selected().contains(itemId);
+            if (unlocked) {
+                Button toggle = Button.builder(Component.literal(selected ? "-" : "+"), button ->
+                                sendAction(GenerationActionPacket.ACTION_TOGGLE_RESOURCE, itemId, 0))
+                        .bounds(x, y, 18, 18)
+                        .build();
+                toggle.active = selected || state.selected().size() < state.slotLimit();
+                addRenderableWidget(toggle);
+            } else {
+                Button unlock = Button.builder(
+                                Component.translatable("screen.castleflag.generation.unlock"), button ->
+                                sendAction(GenerationActionPacket.ACTION_UNLOCK_RESOURCE, itemId, 0))
+                        .bounds(x + colW - 56, y, 56, 18)
+                        .build();
+                unlock.active = canAfford(def.unlockCost());
+                addRenderableWidget(unlock);
+            }
+        }
+    }
+
+    private void buildStoragePage() {
+        int px = panelX();
+        int py = panelY();
+        int pw = panelW();
+        int ph = panelH();
+        Button takeAll = Button.builder(
+                        Component.translatable("screen.castleflag.generation.take_all"), button ->
+                        sendAction(GenerationActionPacket.ACTION_TAKE_ALL, "", 0))
+                .bounds(px + pw / 2 - 60, py + ph - 22, 120, 18)
+                .build();
+        takeAll.active = hasStoredItems();
+        addRenderableWidget(takeAll);
+    }
+
+    private void buildUpgradesPage() {
+        int px = panelX();
+        int py = panelY();
+        int pw = panelW();
+        int contentY = py + 40;
+        GenerationCatalog.Upgrade[] upgrades = GenerationCatalog.Upgrade.values();
+        for (int i = 0; i < upgrades.length; i++) {
+            GenerationCatalog.Upgrade upgrade = upgrades[i];
+            int level = state.levelOf(upgrade);
+            if (level >= upgrade.maxLevel()) {
+                continue; // MAX is drawn as text in render()
+            }
+            final String upgradeKey = upgrade.key();
+            Button buy = Button.builder(
+                            Component.translatable("screen.castleflag.generation.buy"), button ->
+                            sendAction(GenerationActionPacket.ACTION_BUY_UPGRADE, upgradeKey, 0))
+                    .bounds(px + pw - 72, contentY + i * 46 + 2, 64, 18)
+                    .build();
+            buy.active = canAfford(state.costOf(upgrade));
+            addRenderableWidget(buy);
+        }
+    }
+
+    private void sendAction(int action, String stringArg, int intArg) {
+        ModNetwork.requestGenerationAction(new GenerationActionPacket(
+                state.dimension(), state.pos(), action, stringArg, intArg));
+    }
+
+    private boolean hasStoredItems() {
+        for (ItemStack stack : state.storage()) {
+            if (!stack.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Client-side affordability estimate from the snapshot storage plus the local player
+     * inventory. The server re-checks authoritatively before deducting anything.
+     */
+    private boolean canAfford(List<GenerationCatalog.ItemCost> costs) {
+        Map<String, Integer> available = new HashMap<>();
+        for (ItemStack stack : state.storage()) {
+            addAvailable(available, stack);
+        }
+        if (this.minecraft != null && this.minecraft.player != null) {
+            var inventory = this.minecraft.player.getInventory();
+            for (int i = 0; i < inventory.getContainerSize(); i++) {
+                addAvailable(available, inventory.getItem(i));
+            }
+        }
+        for (GenerationCatalog.ItemCost cost : costs) {
+            if (available.getOrDefault(cost.itemId(), 0) < cost.count()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void addAvailable(Map<String, Integer> available, ItemStack stack) {
+        String id = itemIdOf(stack);
+        if (id != null) {
+            available.merge(id, stack.getCount(), Integer::sum);
+        }
+    }
+
+    @Nullable
+    private static String itemIdOf(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return null;
+        }
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return id == null ? null : id.toString();
+    }
+
+    // ------------------------------------------------------------------ storage clicks
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (this.page == PAGE_STORAGE && button == 0) {
+            int slot = storageSlotAt(mouseX, mouseY);
+            if (slot >= 0 && !state.storage().get(slot).isEmpty()) {
+                sendAction(GenerationActionPacket.ACTION_TAKE_SLOT, "", slot);
+                return true;
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    private int storageSlotAt(double mouseX, double mouseY) {
+        int relX = (int) mouseX - storageGridX();
+        int relY = (int) mouseY - storageGridY();
+        if (relX < 0 || relY < 0) {
+            return -1;
+        }
+        int col = relX / SLOT_SIZE;
+        int row = relY / SLOT_SIZE;
+        if (col >= SLOT_COLS) {
+            return -1;
+        }
+        int slot = row * SLOT_COLS + col;
+        return slot < state.storage().size() ? slot : -1;
+    }
+
+    // ------------------------------------------------------------------ render
+
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        this.renderBackground(graphics);
+
+        int px = panelX();
+        int py = panelY();
+        int pw = panelW();
+        int ph = panelH();
+        graphics.fill(px, py, px + pw, py + ph, PANEL_COLOR);
+        graphics.drawCenteredString(this.font, this.title, this.width / 2, py + 6, 0xFFFFFF);
+
+        switch (this.page) {
+            case PAGE_STORAGE -> renderStoragePage(graphics, mouseX, mouseY);
+            case PAGE_UPGRADES -> renderUpgradesPage(graphics);
+            default -> renderGenerationPage(graphics);
+        }
+
+        super.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private void renderGenerationPage(GuiGraphics graphics) {
+        int px = panelX();
+        int py = panelY();
+        int pw = panelW();
+
+        Component statusText;
+        int statusColor;
+        switch (state.status()) {
+            case RUNNING -> {
+                statusText = Component.translatable("screen.castleflag.generation.status_running",
+                        state.cycleSecondsLeft());
+                statusColor = 0xFF55FF55;
+            }
+            case NO_RESOURCES -> {
+                statusText = Component.translatable("screen.castleflag.generation.status_no_resources");
+                statusColor = 0xFFFF5555;
+            }
+            case NO_COMMON -> {
+                statusText = Component.translatable("screen.castleflag.generation.status_no_common");
+                statusColor = 0xFFFF5555;
+            }
+            case STORAGE_FULL -> {
+                statusText = Component.translatable("screen.castleflag.generation.status_storage_full");
+                statusColor = 0xFFFFAA00;
+            }
+            default -> {
+                statusText = Component.empty();
+                statusColor = 0xFFFFFF;
+            }
+        }
+        graphics.drawString(this.font, statusText.getString(), px + 8, py + 38, statusColor);
+        graphics.drawString(this.font, Component.translatable("screen.castleflag.generation.list_slots",
+                state.selected().size(), state.slotLimit()).getString(), px + 8, py + 48, 0xFFFFFF);
+
+        // Category legend, right-aligned on the slots line.
+        String rare = Component.translatable("screen.castleflag.generation.category_rare").getString();
+        String advanced = Component.translatable("screen.castleflag.generation.category_advanced").getString();
+        String common = Component.translatable("screen.castleflag.generation.category_common").getString();
+        int legendX = px + pw - 8 - this.font.width(rare) - this.font.width(advanced) - this.font.width(common) - 16;
+        graphics.drawString(this.font, common, legendX, py + 48, 0xFFFFFF);
+        graphics.drawString(this.font, advanced, legendX + this.font.width(common) + 8, py + 48, 0xFF55FFFF);
+        graphics.drawString(this.font, rare,
+                legendX + this.font.width(common) + this.font.width(advanced) + 16, py + 48, 0xFFFF55FF);
+
+        int contentY = generationContentY();
+        int colW = (pw - 16 - 4) / 2;
+        int quality = state.levelOf(GenerationCatalog.Upgrade.QUALITY);
+        int index = 0;
+        for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
+            int x = px + 8 + (index % 2) * (colW + 4);
+            int y = contentY + (index / 2) * 18;
+            index++;
+            String name = nameOf(def.itemId()) + " x" + formatMultiplier(def.multiplier());
+            int requiredQuality = GenerationCatalog.requiredQuality(def.category());
+            if (quality < requiredQuality) {
+                graphics.drawString(this.font, name, x + 22, y + 5, 0xFF808080);
+                String req = Component.translatable(
+                        "screen.castleflag.generation.requires_quality", requiredQuality).getString();
+                graphics.drawString(this.font, req, x + colW - this.font.width(req), y + 5, 0xFF808080);
+                continue;
+            }
+            graphics.drawString(this.font, name, x + 22, y + 5, categoryColor(def.category()));
+            if (!state.unlocked().contains(def.itemId())) {
+                String costText = costSummary(def.unlockCost());
+                graphics.drawString(this.font, costText,
+                        x + colW - 60 - this.font.width(costText), y + 5, 0xFFFFAA00);
+            }
+        }
+    }
+
+    private void renderStoragePage(GuiGraphics graphics, int mouseX, int mouseY) {
+        int used = 0;
+        for (ItemStack stack : state.storage()) {
+            if (!stack.isEmpty()) {
+                used++;
+            }
+        }
+        graphics.drawString(this.font, Component.translatable("screen.castleflag.generation.storage_info",
+                used, state.storage().size()).getString(), panelX() + 8, panelY() + 38, 0xFFFFFF);
+
+        int gridX = storageGridX();
+        int gridY = storageGridY();
+        for (int i = 0; i < state.storage().size(); i++) {
+            int x = gridX + (i % SLOT_COLS) * SLOT_SIZE;
+            int y = gridY + (i / SLOT_COLS) * SLOT_SIZE;
+            graphics.fill(x, y, x + SLOT_SIZE, y + SLOT_SIZE, 0xFF3A3A3A);
+            graphics.fill(x + 1, y + 1, x + SLOT_SIZE - 1, y + SLOT_SIZE - 1, 0xFF141414);
+            ItemStack stack = state.storage().get(i);
+            if (!stack.isEmpty()) {
+                graphics.renderItem(stack, x + 2, y + 2);
+                graphics.renderItemDecorations(this.font, stack, x + 2, y + 2);
+            }
+        }
+
+        int hovered = storageSlotAt(mouseX, mouseY);
+        if (hovered >= 0 && !state.storage().get(hovered).isEmpty()) {
+            graphics.renderTooltip(this.font, state.storage().get(hovered), mouseX, mouseY);
+        }
+    }
+
+    private void renderUpgradesPage(GuiGraphics graphics) {
+        int px = panelX();
+        int py = panelY();
+        int contentY = py + 40;
+        GenerationCatalog.Upgrade[] upgrades = GenerationCatalog.Upgrade.values();
+        for (int i = 0; i < upgrades.length; i++) {
+            GenerationCatalog.Upgrade upgrade = upgrades[i];
+            int y = contentY + i * 46;
+            int level = state.levelOf(upgrade);
+            int max = upgrade.maxLevel();
+
+            String nameKey = switch (upgrade) {
+                case SPEED -> "screen.castleflag.generation.upgrade_speed";
+                case QUANTITY -> "screen.castleflag.generation.upgrade_quantity";
+                case CAPACITY -> "screen.castleflag.generation.upgrade_capacity";
+                case QUALITY -> "screen.castleflag.generation.upgrade_quality";
+            };
+            String title = Component.translatable(nameKey).getString() + " "
+                    + Component.translatable("screen.castleflag.generation.level_label", level, max).getString();
+            graphics.drawString(this.font, title, px + 8, y, 0xFFFFFF);
+
+            String effect = switch (upgrade) {
+                case SPEED -> Component.translatable(
+                        "screen.castleflag.generation.upgrade_speed_effect").getString();
+                case QUANTITY -> Component.translatable(
+                        "screen.castleflag.generation.upgrade_quantity_effect").getString();
+                case CAPACITY -> Component.translatable(
+                        "screen.castleflag.generation.upgrade_capacity_effect",
+                        state.storageSlotsPerLevel()).getString();
+                case QUALITY -> level == 0
+                        ? Component.translatable(
+                                "screen.castleflag.generation.upgrade_quality_effect_advanced").getString()
+                        : level == 1
+                        ? Component.translatable(
+                                "screen.castleflag.generation.upgrade_quality_effect_rare").getString()
+                        : "";
+            };
+            if (!effect.isEmpty()) {
+                graphics.drawString(this.font, effect, px + 8, y + 12, 0xFFAAAAAA);
+            }
+
+            if (level >= max) {
+                graphics.drawString(this.font, Component.translatable(
+                        "screen.castleflag.generation.max_level"), px + 8, y + 24, 0xFFFFAA00);
+            } else {
+                List<GenerationCatalog.ItemCost> cost = state.costOf(upgrade);
+                String costText = Component.translatable(
+                        "screen.castleflag.generation.cost_label", costSummary(cost)).getString();
+                int color = canAfford(cost) ? 0xFFFFFF : 0xFFFF5555;
+                graphics.drawString(this.font, costText, px + 8, y + 24, color);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static int categoryColor(GenerationCatalog.Category category) {
+        return switch (category) {
+            case COMMON -> 0xFFFFFF;
+            case ADVANCED -> 0xFF55FFFF;
+            case RARE -> 0xFFFF55FF;
+        };
+    }
+
+    private static String formatMultiplier(double multiplier) {
+        return multiplier == Math.floor(multiplier)
+                ? Long.toString((long) multiplier)
+                : Double.toString(multiplier);
+    }
+
+    private String nameOf(String itemId) {
+        String name = itemNames.get(itemId);
+        if (name == null) {
+            name = displayNameOf(itemId);
+            itemNames.put(itemId, name);
+        }
+        return name;
+    }
+
+    private String costSummary(List<GenerationCatalog.ItemCost> costs) {
+        StringBuilder builder = new StringBuilder();
+        for (GenerationCatalog.ItemCost cost : costs) {
+            if (builder.length() > 0) {
+                builder.append(", ");
+            }
+            builder.append(cost.count()).append("x ").append(nameOf(cost.itemId()));
+        }
+        return builder.toString();
+    }
+
+    private static String displayNameOf(String itemId) {
+        ResourceLocation id = ResourceLocation.tryParse(itemId);
+        if (id == null) {
+            return itemId;
+        }
+        @Nullable Item item = BuiltInRegistries.ITEM.get(id);
+        return item == null ? itemId : Component.translatable(item.getDescriptionId()).getString();
+    }
+}
