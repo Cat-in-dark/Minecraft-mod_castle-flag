@@ -1,25 +1,34 @@
 package com.catdark.castleflag.command;
 
 import com.catdark.castleflag.CastleFlagMod;
+import com.catdark.castleflag.block.CastleFlagBlock;
+import com.catdark.castleflag.block.CastleFlagBlockEntity;
 import com.catdark.castleflag.config.CastleFlagConfig;
 import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.team.FlagTeam;
+import com.catdark.castleflag.team.GenerationCatalog;
 import com.catdark.castleflag.team.TeamData;
 import com.catdark.castleflag.team.TeamService;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -34,6 +43,9 @@ import java.util.UUID;
  * /castleflag                                    own team (players) / usage hint (console)
  * /castleflag list                               debug: who belongs to which team (incl. offline players)
  * /castleflag flags                              (permission 2) debug: dump the flag registry (tier/parent/children/block status)
+ * /castleflag gen [info]                         (permission 2) debug: generation state of the aimed flag
+ * /castleflag gen speed|quantity|capacity|quality (permission 2) debug: set one generation upgrade level on the aimed flag
+ * /castleflag gen max|reset|unlockall|fill       (permission 2) debug: max all upgrades / wipe generation / unlock all resources / fill storage with coal
  * /castleflag info [player]                      team of a player + team sizes
  * /castleflag assign &lt;player&gt; &lt;team1|team2|neutral&gt;   (permission 2) force-set a team, bypassing "first free"
  * /castleflag clear &lt;player&gt;                        (permission 2) back to neutral
@@ -59,6 +71,23 @@ public final class CastleFlagCommands {
                 .then(Commands.literal("flags")
                         .requires(source -> source.hasPermission(2))
                         .executes(context -> flags(context.getSource())))
+                .then(Commands.literal("gen")
+                        .requires(source -> source.hasPermission(2))
+                        .executes(context -> genInfo(context.getSource()))
+                        .then(Commands.literal("info")
+                                .executes(context -> genInfo(context.getSource())))
+                        .then(genLevelCommand("speed", GenerationCatalog.Upgrade.SPEED, 10))
+                        .then(genLevelCommand("quantity", GenerationCatalog.Upgrade.QUANTITY, 10))
+                        .then(genLevelCommand("capacity", GenerationCatalog.Upgrade.CAPACITY, 10))
+                        .then(genLevelCommand("quality", GenerationCatalog.Upgrade.QUALITY, 2))
+                        .then(Commands.literal("max")
+                                .executes(context -> genMax(context.getSource())))
+                        .then(Commands.literal("reset")
+                                .executes(context -> genReset(context.getSource())))
+                        .then(Commands.literal("unlockall")
+                                .executes(context -> genUnlockAll(context.getSource())))
+                        .then(Commands.literal("fill")
+                                .executes(context -> genFill(context.getSource()))))
                 .then(Commands.literal("info")
                         .executes(context -> info(context.getSource(), context.getSource().getPlayerOrException()))
                         .then(Commands.argument("player", EntityArgument.player())
@@ -795,6 +824,115 @@ public final class CastleFlagCommands {
         data.setMartialLawToleranceOverride(-1.0D);
         send(source, Component.translatable("commands.castleflag.config.war_tolerance.reset_success",
                 TeamService.describeDouble(CastleFlagConfig.martialLawTolerance())), true);
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ generation admin (debug)
+
+    /**
+     * The flag under the player's crosshair (either half), for the debug commands below.
+     * Aiming range is generous because these exist to speed up upgrade testing.
+     */
+    private static CastleFlagBlockEntity aimedFlagBe(ServerPlayer player) {
+        HitResult hit = player.pick(64.0D, 1.0F, false);
+        if (hit instanceof BlockHitResult blockHit) {
+            BlockPos pos = blockHit.getBlockPos();
+            BlockState state = player.level().getBlockState(pos);
+            if (state.getBlock() instanceof CastleFlagBlock) {
+                BlockPos lower = state.getValue(CastleFlagBlock.HALF) == DoubleBlockHalf.UPPER
+                        ? pos.below() : pos;
+                if (player.level().getBlockEntity(lower) instanceof CastleFlagBlockEntity flagBe) {
+                    return flagBe;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The aimed flag, with a failure message when the player is not aiming at one. */
+    private static CastleFlagBlockEntity requireAimedFlag(CommandSourceStack source) throws CommandSyntaxException {
+        CastleFlagBlockEntity flagBe = aimedFlagBe(source.getPlayerOrException());
+        if (flagBe == null) {
+            source.sendFailure(Component.translatable("commands.castleflag.gen.no_flag")
+                    .withStyle(ChatFormatting.RED));
+        }
+        return flagBe;
+    }
+
+    /** {@code /castleflag gen <speed|quantity|capacity|quality> <level>} builder (shared by the four tracks). */
+    private static LiteralArgumentBuilder<CommandSourceStack> genLevelCommand(
+            String name, GenerationCatalog.Upgrade upgrade, int maxLevel) {
+        return Commands.literal(name)
+                .then(Commands.argument("level", IntegerArgumentType.integer(0, maxLevel))
+                        .executes(context -> genSetLevel(context.getSource(), upgrade,
+                                IntegerArgumentType.getInteger(context, "level"))));
+    }
+
+    private static int genSetLevel(CommandSourceStack source, GenerationCatalog.Upgrade upgrade, int level)
+            throws CommandSyntaxException {
+        CastleFlagBlockEntity flagBe = requireAimedFlag(source);
+        if (flagBe == null) {
+            return 0;
+        }
+        flagBe.ensureGenerationInitialized(source.getLevel().getRandom());
+        flagBe.setGenerationLevelAdmin(upgrade, level);
+        send(source, Component.translatable("commands.castleflag.gen.level_set", upgrade.key(), level), true);
+        return 1;
+    }
+
+    private static int genMax(CommandSourceStack source) throws CommandSyntaxException {
+        CastleFlagBlockEntity flagBe = requireAimedFlag(source);
+        if (flagBe == null) {
+            return 0;
+        }
+        flagBe.ensureGenerationInitialized(source.getLevel().getRandom());
+        for (GenerationCatalog.Upgrade upgrade : GenerationCatalog.Upgrade.values()) {
+            flagBe.setGenerationLevelAdmin(upgrade, upgrade.maxLevel());
+        }
+        send(source, Component.translatable("commands.castleflag.gen.maxed"), true);
+        return 1;
+    }
+
+    private static int genReset(CommandSourceStack source) throws CommandSyntaxException {
+        CastleFlagBlockEntity flagBe = requireAimedFlag(source);
+        if (flagBe == null) {
+            return 0;
+        }
+        flagBe.resetGenerationAdmin(source.getLevel().getRandom());
+        send(source, Component.translatable("commands.castleflag.gen.reset"), true);
+        return 1;
+    }
+
+    private static int genUnlockAll(CommandSourceStack source) throws CommandSyntaxException {
+        CastleFlagBlockEntity flagBe = requireAimedFlag(source);
+        if (flagBe == null) {
+            return 0;
+        }
+        flagBe.ensureGenerationInitialized(source.getLevel().getRandom());
+        flagBe.unlockAllGenerationAdmin();
+        send(source, Component.translatable("commands.castleflag.gen.unlocked_all"), true);
+        return 1;
+    }
+
+    private static int genFill(CommandSourceStack source) throws CommandSyntaxException {
+        CastleFlagBlockEntity flagBe = requireAimedFlag(source);
+        if (flagBe == null) {
+            return 0;
+        }
+        flagBe.fillGenerationStorageAdmin(source.getLevel().getRandom());
+        send(source, Component.translatable("commands.castleflag.gen.filled"), true);
+        return 1;
+    }
+
+    private static int genInfo(CommandSourceStack source) throws CommandSyntaxException {
+        CastleFlagBlockEntity flagBe = requireAimedFlag(source);
+        if (flagBe == null) {
+            return 0;
+        }
+        flagBe.ensureGenerationInitialized(source.getLevel().getRandom());
+        send(source, Component.translatable("commands.castleflag.gen.info_header")
+                .withStyle(ChatFormatting.GOLD), false);
+        send(source, Component.literal(flagBe.generationDebugSummary()).withStyle(ChatFormatting.GRAY), false);
         return 1;
     }
 }

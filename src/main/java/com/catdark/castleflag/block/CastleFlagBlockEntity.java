@@ -27,6 +27,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -602,6 +603,68 @@ public class CastleFlagBlockEntity extends BlockEntity {
         if (tookAny) {
             setChanged();
         }
+    }
+
+    // ---------------------------------------------------------- admin/debug helpers (used by /castleflag gen)
+
+    /** Debug: sets one upgrade level directly (clamped), dropping the fixed cost so the next one regenerates. */
+    public void setGenerationLevelAdmin(GenerationCatalog.Upgrade upgrade, int level) {
+        int clamped = Math.max(0, Math.min(upgrade.maxLevel(), level));
+        setLevelOf(upgrade, clamped);
+        genCosts.remove(upgrade);
+        if (upgrade == GenerationCatalog.Upgrade.CAPACITY) {
+            resizeGenStorage();
+        }
+        setChanged();
+    }
+
+    /** Debug: unlocks every catalog resource for this flag (quality gating still applies in the UI). */
+    public void unlockAllGenerationAdmin() {
+        for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
+            genUnlocked.add(def.itemId());
+        }
+        setChanged();
+    }
+
+    /** Debug: wipes generation state back to a freshly placed flag (defaults re-seed on ensure). */
+    public void resetGenerationAdmin(RandomSource random) {
+        genUnlocked.clear();
+        genSelected.clear();
+        genCosts.clear();
+        genStorage.clear();
+        genSpeed = 0;
+        genQuantity = 0;
+        genCapacity = 0;
+        genQuality = 0;
+        genCycleTicksLeft = 0;
+        genInitialized = false;
+        ensureGenerationInitialized(random);
+        setChanged();
+    }
+
+    /** Debug: fills every storage slot with coal (tests the take and storage-full paths quickly). */
+    public void fillGenerationStorageAdmin(RandomSource random) {
+        ensureGenerationInitialized(random);
+        for (int i = 0; i < genStorage.size(); i++) {
+            genStorage.set(i, new ItemStack(Items.COAL, 64));
+        }
+        setChanged();
+    }
+
+    /** Debug: multi-line generation state dump for /castleflag gen info. */
+    public String generationDebugSummary() {
+        int used = 0;
+        for (ItemStack stack : genStorage) {
+            if (!stack.isEmpty()) {
+                used++;
+            }
+        }
+        return "levels speed=" + genSpeed + " quantity=" + genQuantity
+                + " capacity=" + genCapacity + " quality=" + genQuality
+                + "\nselected=" + genSelected
+                + "\nunlocked=" + genUnlocked.size() + "/" + GenerationCatalog.RESOURCES.size()
+                + "\nstorage=" + used + "/" + genStorage.size() + " slots used"
+                + "\nstatus=" + generationStatus() + " cycleTicksLeft=" + genCycleTicksLeft;
     }
 
     private static void giveTakenStack(ServerPlayer player, ItemStack stack) {

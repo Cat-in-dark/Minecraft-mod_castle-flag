@@ -153,5 +153,13 @@
   "screen.castleflag.generation.upgrade_quantity_effect": "Базовый выход +2 за уровень",
   "screen.castleflag.generation.upgrade_capacity_effect": "Хранилище +%s слотов за уровень",
   "screen.castleflag.generation.upgrade_quality_effect_advanced": "Открывает категорию «Продвинутые»",
-  "screen.castleflag.generation.upgrade_quality_effect_rare": "Открывает категорию «Редкие»"
+  "screen.castleflag.generation.upgrade_quality_effect_rare": "Открывает категорию «Редкие»",
+
+  "commands.castleflag.gen.no_flag": "Наведитесь на флаг замка (в пределах 64 блоков)",
+  "commands.castleflag.gen.level_set": "Генерация: %s = уровень %s",
+  "commands.castleflag.gen.maxed": "Все улучшения генерации на максимуме",
+  "commands.castleflag.gen.reset": "Состояние генерации сброшено к начальному",
+  "commands.castleflag.gen.unlocked_all": "Все ресурсы разблокированы",
+  "commands.castleflag.gen.filled": "Хранилище генерации заполнено углём",
+  "commands.castleflag.gen.info_header": "Состояние генерации флага:"
 }
