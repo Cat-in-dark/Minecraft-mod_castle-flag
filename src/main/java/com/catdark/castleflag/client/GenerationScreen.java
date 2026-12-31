@@ -679,7 +679,7 @@ public class GenerationScreen extends Screen {
         return Component.translatable(item.getDescriptionId()).getString();
     }
 
-    /** "nether_quartz" -> "Nether Quartz" (fallback display name when the registry has no such item). */
+    /** "oak_log" -> "Oak Log" (fallback display name when the registry has no such item). */
     private static String readablePath(String path) {
         StringBuilder builder = new StringBuilder();
         for (String word : path.split("_")) {
