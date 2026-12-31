@@ -5,6 +5,7 @@ import com.catdark.castleflag.network.GenerationOpenRequestPacket;
 import com.catdark.castleflag.network.GenerationStatePacket;
 import com.catdark.castleflag.network.ModNetwork;
 import com.catdark.castleflag.team.GenerationCatalog;
+import com.catdark.castleflag.team.TeamService;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -15,7 +16,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
@@ -63,12 +63,9 @@ public class GenerationScreen extends Screen {
         this.lastRefreshRequestMillis = this.stateReceivedMillis;
         for (GenerationCatalog.ResourceDef def : GenerationCatalog.RESOURCES) {
             itemNames.put(def.itemId(), displayNameOf(def.itemId()));
-            ResourceLocation id = ResourceLocation.tryParse(def.itemId());
-            if (id != null) {
-                Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
-                if (item != null && item != Items.AIR) {
-                    this.itemIcons.put(def.itemId(), new ItemStack(item));
-                }
+            Item item = TeamService.resolveItem(def.itemId());
+            if (item != null) {
+                this.itemIcons.put(def.itemId(), new ItemStack(item));
             }
         }
     }
@@ -673,15 +670,11 @@ public class GenerationScreen extends Screen {
     }
 
     private static String displayNameOf(String itemId) {
-        ResourceLocation id = ResourceLocation.tryParse(itemId);
-        if (id == null) {
-            return itemId;
-        }
-        // getOptional (not get): the item registry is a DefaultedRegistry whose get()
-        // returns AIR for unknown ids, which must never leak into the UI as "Air".
-        @Nullable Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
-        if (item == null || item == Items.AIR) {
-            return readablePath(id.getPath());
+        // resolveItem never returns the registry default (AIR), so "Air" can never show here.
+        @Nullable Item item = TeamService.resolveItem(itemId);
+        if (item == null) {
+            ResourceLocation id = ResourceLocation.tryParse(itemId);
+            return id == null ? itemId : readablePath(id.getPath());
         }
         return Component.translatable(item.getDescriptionId()).getString();
     }

@@ -2,13 +2,13 @@ package com.catdark.castleflag.network;
 
 import com.catdark.castleflag.client.GenerationScreen;
 import com.catdark.castleflag.team.GenerationCatalog;
+import com.catdark.castleflag.team.TeamService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraftforge.network.NetworkEvent;
 
 import javax.annotation.Nullable;
@@ -185,13 +185,9 @@ public final class GenerationStatePacket {
     }
 
     private static ItemStack decodeStack(String itemId, int count) {
-        ResourceLocation id = ResourceLocation.tryParse(itemId);
-        if (id == null) {
-            return ItemStack.EMPTY;
-        }
-        // getOptional (not get): the DefaultedRegistry get() returns AIR for unknown ids.
-        @Nullable Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
-        return item == null || item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item, count);
+        // resolveItem never returns the registry default (AIR) for unknown ids.
+        @Nullable Item item = TeamService.resolveItem(itemId);
+        return item == null ? ItemStack.EMPTY : new ItemStack(item, count);
     }
 
     private static void writeStringList(FriendlyByteBuf buf, List<String> values) {

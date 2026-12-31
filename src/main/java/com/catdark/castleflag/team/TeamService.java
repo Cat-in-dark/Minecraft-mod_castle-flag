@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -856,6 +857,37 @@ public final class TeamService {
     }
 
     // ------------------------------------------------------------------ resource generation (packets)
+
+    /**
+     * Resolves a registry id to an item without ever falling back to the registry default
+     * (the item registry's {@code get} returns AIR for unknown ids, which must never leak
+     * into generation storage or the UI). Tries the optional lookup, then the plain lookup,
+     * then a scan by registry-key string as a last resort.
+     */
+    @Nullable
+    public static Item resolveItem(String itemId) {
+        ResourceLocation id = ResourceLocation.tryParse(itemId);
+        if (id == null) {
+            return null;
+        }
+        Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+        if (item != null && item != Items.AIR) {
+            return item;
+        }
+        item = BuiltInRegistries.ITEM.get(id);
+        if (item != null && item != Items.AIR) {
+            return item;
+        }
+        for (ResourceLocation key : BuiltInRegistries.ITEM.keySet()) {
+            if (key.toString().equals(itemId)) {
+                Item found = BuiltInRegistries.ITEM.get(key);
+                if (found != null && found != Items.AIR) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
 
     /**
      * Resolves the flag a player may manage generation for: a lower-half castle flag whose

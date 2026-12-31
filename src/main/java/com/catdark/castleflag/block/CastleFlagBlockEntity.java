@@ -27,7 +27,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -452,14 +451,9 @@ public class CastleFlagBlockEntity extends BlockEntity {
 
     /** Inserts as much of the produced amount as fits (merging stacks first); the overflow is lost. */
     private int insertIntoStorage(String itemId, int amount) {
-        ResourceLocation id = ResourceLocation.tryParse(itemId);
-        if (id == null) {
-            return 0;
-        }
-        // getOptional (not get): the DefaultedRegistry get() would hand back AIR for an
-        // unknown id, and air must never be produced into storage.
-        var item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
-        if (item == null || item == Items.AIR) {
+        // resolveItem never returns the registry default (AIR): unknown ids produce nothing.
+        var item = TeamService.resolveItem(itemId);
+        if (item == null) {
             return 0;
         }
         int remaining = amount;
