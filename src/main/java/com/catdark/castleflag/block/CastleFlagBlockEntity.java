@@ -90,6 +90,11 @@ public class CastleFlagBlockEntity extends BlockEntity {
     private int genQuality = 0;
     /** Ticks until the next generation cycle. */
     private int genCycleTicksLeft = 0;
+    /**
+     * Cached "nothing from the generation list fits in storage" state, recomputed on every
+     * storage/list mutation (see refreshGenStorageBlocked) so the per-tick path stays O(1).
+     */
+    private boolean genStorageBlocked = false;
     /** Fixed cost of each upgrade's next level (absent entry = maxed or not generated yet). */
     private final Map<GenerationCatalog.Upgrade, List<GenerationCatalog.ItemCost>> genCosts =
             new EnumMap<>(GenerationCatalog.Upgrade.class);
@@ -238,6 +243,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         while (genStorage.size() < target) {
             genStorage.add(ItemStack.EMPTY);
         }
+        refreshGenStorageBlocked();
     }
 
     /** Writes all generation state into the given tag (also used for the relocation item snapshot). */
@@ -296,6 +302,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         genCycleTicksLeft = 0;
         if (!tag.contains("genInitialized") || !tag.getBoolean("genInitialized")) {
             genInitialized = false;
+            refreshGenStorageBlocked();
             return;
         }
         genInitialized = true;
@@ -337,6 +344,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
                 }
             }
         }
+        refreshGenStorageBlocked();
     }
 
     /**
@@ -350,7 +358,10 @@ public class CastleFlagBlockEntity extends BlockEntity {
         if (genSelected.isEmpty() || !hasCommonSelected()) {
             return;
         }
-        if (!canFitAnySelected()) {
+        if (tickCounter % 20 == 0) {
+            refreshGenStorageBlocked(); // safety net: one full recompute per second
+        }
+        if (genStorageBlocked) {
             // Nothing from the list fits anywhere (every slot is occupied by full stacks
             // or by stacks of resources that are not listed): hold the cycle where it is
             // instead of spinning and discarding output. The interface shows this state,
@@ -481,6 +492,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
                 remaining -= put;
             }
         }
+        refreshGenStorageBlocked();
         return amount - remaining;
     }
 
@@ -492,7 +504,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
         if (!hasCommonSelected()) {
             return GenerationCatalog.GenStatus.NO_COMMON;
         }
-        if (!canFitAnySelected()) {
+        if (genStorageBlocked) {
             return GenerationCatalog.GenStatus.STORAGE_FULL;
         }
         return GenerationCatalog.GenStatus.RUNNING;
@@ -503,9 +515,10 @@ public class CastleFlagBlockEntity extends BlockEntity {
      * storage: an empty slot fits anything; without one, only a partial stack of a
      * listed resource can take more. When nothing fits, the cycle holds (see
      * {@link #tickGeneration}) and the interface explains why instead of silently
-     * discarding every produced batch.
+     * discarding every produced batch. This full scan is only run at mutation time
+     * (see refreshGenStorageBlocked), never per tick.
      */
-    private boolean canFitAnySelected() {
+    private boolean computeCanFitAnySelected() {
         if (genStorage.isEmpty()) {
             return true; // not sized yet (ensure runs before any real check)
         }
@@ -528,6 +541,11 @@ public class CastleFlagBlockEntity extends BlockEntity {
         return false;
     }
 
+    /** Recomputes {@link #genStorageBlocked} after any storage/list mutation. */
+    private void refreshGenStorageBlocked() {
+        genStorageBlocked = !computeCanFitAnySelected();
+    }
+
     // ---------------------------------------------------------- generation actions (server-validated by callers)
 
     /** Adds an unlocked, quality-accessible resource to the generation list, or removes it if present. */
@@ -537,6 +555,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
             return false;
         }
         if (genSelected.remove(itemId)) {
+            refreshGenStorageBlocked();
             setChanged();
             return true;
         }
@@ -550,6 +569,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
             return false;
         }
         genSelected.add(itemId);
+        refreshGenStorageBlocked();
         setChanged();
         return true;
     }
@@ -616,6 +636,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
             return;
         }
         genStorage.set(slot, ItemStack.EMPTY);
+        refreshGenStorageBlocked();
         giveTakenStack(player, stack);
         setChanged();
     }
@@ -632,6 +653,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
             }
         }
         if (tookAny) {
+            refreshGenStorageBlocked();
             setChanged();
         }
     }
@@ -699,6 +721,7 @@ public class CastleFlagBlockEntity extends BlockEntity {
                 }
             }
         }
+        refreshGenStorageBlocked();
         player.getInventory().setChanged();
         setChanged();
     }
